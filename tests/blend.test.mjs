@@ -1,0 +1,10 @@
+import test from 'node:test'; import a from 'node:assert/strict';
+import { percents, mood, layers, leader, closest, SIGNATURES, clampDial } from '../src/blend.js';
+const all = []; for (let x = 0; x <= 10; x++) for (let y = 0; y <= 10; y++) for (let z = 0; z <= 10; z++) all.push([x, y, z]);
+test('percentages always total 100', () => { for (const d of all) a.equal(percents(d).reduce((p, c) => p + c), d.some(Boolean) ? 100 : 0); });
+test('layers stay in order and the fill never overflows', () => { for (const d of all) { const l = layers(d); a.ok(l.oud <= l.fig && l.fig <= 1 + 1e-9 && l.fill <= 1 && l.fill >= 0); } });
+test('turning one dial up never empties the bottle', () => { for (const d of all) if (d[0] < 10) a.ok(layers([d[0] + 1, d[1], d[2]]).fill >= layers(d).fill); });
+test('mood is 0..1', () => { for (const d of all) for (const m of mood(d)) a.ok(m >= 0 && m <= 1); });
+test('ties keep the current leader', () => { a.equal(leader([5, 5, 5], 2), 2); a.equal(leader([5, 6, 5], 2), 1); a.equal(leader([0, 0, 0], 2), 0); });
+test('each signature is its own closest match', () => { for (const s of SIGNATURES) a.equal(closest(s.dials).name, s.name); });
+test('dial values are clamped', () => { a.equal(clampDial(12), 10); a.equal(clampDial(-3), 0); });
