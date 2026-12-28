@@ -9,10 +9,12 @@
 <meta name="theme-color" content="#fafafa">
 <style>
 @font-face{font-family:Hanken;src:url(data:font/woff2;base64,__HANKEN__) format("woff2");font-weight:100 900}
+@font-face{font-family:HankenZH;src:url(assets/zh-sans.woff2) format("woff2");font-weight:500 600;font-display:swap}
+@font-face{font-family:LabSerifZH;src:url(assets/zh-serif.woff2) format("woff2");font-display:swap}
 @font-face{font-family:LabSerif;src:url(data:font/woff2;base64,__IMBUE__) format("woff2")}
 :root{color-scheme:light;--ink:#111827;--line:rgba(17,24,39,.12);--bg:#fafafa}
 *{box-sizing:border-box}
-html,body{margin:0;overflow-x:clip;background:var(--bg);color:var(--ink);font:500 15px/1.35 Hanken,"Helvetica Neue",Arial,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+html,body{margin:0;overflow-x:clip;background:var(--bg);color:var(--ink);font:500 15px/1.35 Hanken,HankenZH,"Helvetica Neue",Arial,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 canvas{position:fixed;left:0;top:0;width:100%;height:100vh;height:100lvh;touch-action:pan-y;opacity:0;transition:opacity .9s;cursor:crosshair}
 body{transition:color .5s}
 .fogged canvas{touch-action:none}
@@ -29,11 +31,14 @@ h1 small{display:block;font-weight:500;font-size:13px}
 nav{display:none;gap:26px}nav a{color:inherit;text-decoration:none;display:grid;place-items:center;min-height:44px}nav a[aria-current]{text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:1px}
 h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #sound{padding:0 8px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:currentColor}
+#lang{padding:0 8px;min-width:44px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+#sound{min-width:44px;display:grid;place-items:center}#sound[aria-pressed=true] .no,#sound[aria-pressed=false] .yes{display:none}#sound span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+:lang(zh) #cart h2,:lang(zh) .part h2{font-size:clamp(44px,13vw,56px);line-height:1.1}:lang(zh) dialog h2{font-size:38px;line-height:1.15}:lang(zh) #flatword{font-size:min(29vw,30vh);line-height:1}
 .dial,#nozzle{position:fixed;left:0;top:0;width:0;height:0}
 .dial [role=slider]{position:absolute;left:calc(var(--r)*-1);top:calc(var(--r)*-1);width:calc(var(--r)*2);height:calc(var(--r)*2);border-radius:50%;touch-action:none;cursor:grab}
 .dial [role=slider].on{cursor:grabbing}
 .dial p{position:absolute;top:var(--low);left:calc(var(--w)/-2);width:var(--w);margin:0;text-align:center;line-height:1.25;pointer-events:none}
-.dial output{display:block;font:30px/1 LabSerif,Georgia,serif;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.dial output{display:block;font:30px/1 LabSerif,LabSerifZH,Georgia,serif;font-variant-numeric:tabular-nums;margin-bottom:4px}
 .dial small{display:block;font-size:13px}
 #nozzle button{position:absolute;left:-40px;top:-46px;width:80px;height:84px;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #nozzle span{position:absolute;left:44px;top:-12px;white-space:nowrap;padding-left:34px;transition:opacity .4s;pointer-events:none;font-size:14px}
@@ -50,10 +55,10 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 #top{height:100vh;height:100svh}#inside{height:560vh}#hours{height:210vh}#tray{height:160vh}
 .part,#clock,#cart{position:fixed;left:24px;right:24px;bottom:max(34px,env(safe-area-inset-bottom));opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .35s,transform .6s cubic-bezier(.2,1.3,.35,1),visibility .35s;pointer-events:none}
 .part.on,#clock.on,#cart.on{opacity:1;visibility:visible;transform:none;transition-delay:.22s}
-.part h2,#time,#cart h2{font:400 clamp(54px,16vw,68px)/.95 LabSerif,Georgia,serif;margin:0 0 8px}
+.part h2,#time,#cart h2{font:400 clamp(54px,16vw,68px)/.95 LabSerif,LabSerifZH,Georgia,serif;margin:0 0 8px}
 .part p{margin:0;font-size:17px;max-width:21em}
 #clock{pointer-events:auto;bottom:max(16px,env(safe-area-inset-bottom))}
-#head{display:flex;align-items:baseline;gap:10px}#head h2{font:600 17px/1.2 Hanken,sans-serif;margin:0}#time{margin:0;font-variant-numeric:tabular-nums;min-width:1.72em}
+#head{display:flex;align-items:baseline;gap:10px}#head h2{font:600 17px/1.2 Hanken,HankenZH,sans-serif;margin:0}#time{margin:0;font-variant-numeric:tabular-nums;min-width:1.72em}
 #ptext{margin:0 0 10px;font-size:15px}
 #left{list-style:none;margin:0 0 6px;padding:0;display:grid;gap:7px;font-size:14px}
 #left li{display:grid;grid-template-columns:3em 1fr 3em;align-items:center;gap:8px}#left b{text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
@@ -74,7 +79,7 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 #right{display:flex}
 dialog{border:0;padding:26px 24px 20px;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;border-radius:3px;background:#fff;color:#111827;--ink:#111827;--line:rgba(17,24,39,.12);box-shadow:0 30px 70px rgba(10,14,24,.35)}
 dialog::backdrop{background:rgba(17,24,39,.42)}
-dialog h2{font:400 46px/1 LabSerif,Georgia,serif;margin:0 0 8px}dialog h2:focus{outline:0}dialog p{margin:0 0 14px}
+dialog h2{font:400 46px/1 LabSerif,LabSerifZH,Georgia,serif;margin:0 0 8px}dialog h2:focus{outline:0}dialog p{margin:0 0 14px}
 dialog fieldset{border:0;padding:0;margin:0 0 12px}dialog legend,dialog .lab{font-weight:600;padding:0;margin:0 0 2px;display:block}
 dialog label.row{display:flex;align-items:center;gap:10px;min-height:44px}dialog label.row b{margin-left:auto;font-weight:500}dialog input[type=radio]{width:20px;height:20px;accent-color:#111827;margin:0}
 #gift{width:100%;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #6b7280;border-radius:2px;padding:11px 12px;margin:4px 0 16px}
@@ -87,13 +92,13 @@ dialog .solid{width:100%}dialog .link{padding:0;margin-top:4px}
 #flat{display:none}
 .flat canvas,.flat #nozzle span,.flat #clear{display:none}
 .flat #flat{display:grid;position:fixed;inset:60px 0 46%;place-items:center;pointer-events:none}
-#flatword{grid-area:1/1;font:min(62vw,46vh)/.8 LabSerif,serif}
+#flatword{grid-area:1/1;font:min(62vw,46vh)/.8 LabSerif,LabSerifZH,serif}
 #flask{grid-area:1/1;width:min(34vw,170px);aspect-ratio:.82;border:10px solid rgba(255,255,255,.85);outline:1px solid var(--ink);border-radius:14px;opacity:.9}
-#flatnotes{grid-area:2/1;margin:14px 0 0;font:26px/1.1 LabSerif,serif}
+#flatnotes{grid-area:2/1;margin:14px 0 0;font:26px/1.1 LabSerif,LabSerifZH,serif}
 .flat .dial [role=slider]{border:1px solid var(--ink);background:#fff}
 .flat .dial [role=slider]::after{content:"";position:absolute;left:calc(50% - 1px);top:8%;width:2px;height:42%;background:linear-gradient(var(--ink) 55%,transparent 0);transform-origin:50% 100%;rotate:var(--a)}
 @media(min-width:760px) and (min-aspect-ratio:1/1){
- nav{display:flex}#traylink{display:none}
+ nav{display:flex}#traylink{display:none}#sound svg{display:none}#sound span{position:static;width:auto;height:auto;clip-path:none}:lang(zh) #cart h2,:lang(zh) .part h2{font-size:clamp(48px,5.4vw,84px)}
  #cart{left:max(40px,7vw);right:auto;bottom:auto;top:52%;translate:0 -50%;width:min(34vw,380px)}#cart h2{font-size:clamp(64px,7vw,96px)}#items{max-height:min(330px,42vh)}
  .part{left:max(40px,7vw);right:auto;bottom:auto;top:50%;translate:0 -50%;width:min(32vw,380px)}.part h2{font-size:clamp(70px,8vw,112px)}
  #clock{left:50%;right:auto;width:min(700px,86vw);translate:-50% 0;display:grid;grid-template-columns:1fr 1fr;column-gap:40px}#left{align-self:center}#hr,#stops,#clock>.link{grid-column:1/-1}#clock>.link{justify-self:center}
@@ -110,7 +115,7 @@ dialog .solid{width:100%}dialog .link{padding:0;margin-top:4px}
 <body>
 <canvas aria-hidden="true"></canvas>
 <div id="flat" aria-hidden="true"><div id="flatword"></div><div id="flask"></div><p id="flatnotes"></p></div>
-<header><h1>Sensory Fragrance Lab<span></span><small>A concept. Nothing is for sale.</small></h1><nav aria-label="Sections"><a href="#top" data-go="top" aria-current="true">Blend</a><a href="#inside" data-go="inside">Inside</a><a href="#hours" data-go="hours">Eight hours</a><a href="#tray" data-go="tray">Tray<span class="count"></span></a></nav><div id="right"><button id="traylink" class="link" data-go="tray" hidden>Tray<span class="count"></span></button><button id="sound" aria-pressed="false">Sound off</button></div></header>
+<header><h1>Sensory Fragrance Lab<span></span><small>A concept. Nothing is for sale.</small></h1><nav aria-label="Sections"><a href="#top" data-go="top" aria-current="true">Blend</a><a href="#inside" data-go="inside">Inside</a><a href="#hours" data-go="hours">Eight hours</a><a href="#tray" data-go="tray">Tray<span class="count"></span></a></nav><div id="right"><button id="traylink" class="link" data-go="tray" hidden>Tray<span class="count"></span></button><button id="sound" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="yes" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="no" d="m15.5 9.5 5 5m0-5-5 5"/></svg><span>Sound off</span></button><button id="lang" lang="zh-CN">中文</button></div></header>
 <main>
 <section id="top" aria-label="Blend">
 <div id="nozzle"><button aria-label="Atomiser. Press and hold, then let go to spray"></button><span aria-hidden="true">Hold to spray</span></div>

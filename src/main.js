@@ -4,6 +4,7 @@ import * as A from './audio.js';
 import { NOTES, MAX, percents, mood, layers, leader, closest, formula, clampDial, wear, hoursAt, clock } from './blend.js';
 import PL from './plants.json';
 import * as TR from './tray.js';
+import { ZH } from './zh.js';
 
 const $ = s => document.querySelector(s), root = document.documentElement;
 const cv = $('canvas'), Q = new URLSearchParams(location.search);
@@ -15,6 +16,15 @@ const damp = (a, b, k, dt) => lerp(b, a, Math.exp(-k * dt));
 class Spring { constructor(x = 0, k = 120, c = 14) { this.x = x; this.v = 0; this.k = k; this.c = c; this.to = x; }
   step(dt) { const n = Math.ceil(dt / .008); for (let i = 0; i < n; i++) { const h = dt / n; this.v += ((this.to - this.x) * this.k - this.v * this.c) * h; this.x += this.v * h; } return this.x; }
   get still() { return Math.abs(this.to - this.x) + Math.abs(this.v) < 1e-3; } }
+
+// ---------------------------------------------------------------- language: English, or Simplified Chinese
+let zh = false; try { zh = localStorage.getItem('sfl-lang') === 'zh'; } catch {} if (Q.has('lang')) zh = Q.get('lang') === 'zh';
+const L = (s, ...a) => ((zh && ZH[s]) || s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+const fixed = []; { // words that sit still in the page, remembered in English
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) { const s = n.data.trim(); if (s in ZH) fixed.push([v => { n.data = v; }, s, n.data]); }
+  document.querySelectorAll('[aria-label],[placeholder]').forEach(e => ['aria-label', 'placeholder'].forEach(k => { const s = e.getAttribute(k); if (s in ZH) fixed.push([v => e.setAttribute(k, v), s, s]); })); }
+const zhFonts = () => zh ? Promise.all([document.fonts.load('40px LabSerifZH', '沉香'), document.fonts.load('500 20px HankenZH', '沉香')]) : Promise.resolve();
+function speak() { root.lang = zh ? 'zh-CN' : 'en'; fixed.forEach(([put, key, en]) => put(zh ? ZH[key] : en)); const b = $('#lang'); b.textContent = zh ? 'EN' : '中文'; b.lang = zh ? 'en' : 'zh-CN'; b.setAttribute('aria-label', zh ? 'EN, switch to English' : '中文，切换到中文'); }
 
 // ---------------------------------------------------------------- state
 const st = { dials: [8, 3, 2], lead: 0, bottled: false, t: 0, fogged: false };
@@ -117,7 +127,7 @@ function initGL() {
 
 // ---------------------------------------------------------------- lettering, blended between weights
 function drawWord(i, weight) {
-  const word = NOTES[i].word, c = drawWord.c ||= document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: false }), S_ = 1024; c.width = c.height = S_;
+  const word = L(NOTES[i].word), c = drawWord.c ||= document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: false }), S_ = 1024; c.width = c.height = S_;
   const k = clamp((weight - 100) / 200, 0, 3.9999), a = Math.floor(k), f = k - a; let w = 0; const adv = [...word].map(ch => { const g = G.g[ch]; const v = lerp(g.a[a], g.a[a + 1], f); w += v; return v; });
   // the texture spans the word's box; the shader stretches it back to the right shape
   const asc = 1640, desc = 520, sx = S_ / w, sy = S_ / (asc + desc); x.fillStyle = '#fff'; let ox = 0;
@@ -135,14 +145,14 @@ const HIDDEN = [['cold gin', 'white pith', 'wet slate', 'cracked cardamom', 'sal
 function drawNotes() {
   const c = document.createElement('canvas'), k = Math.min(1, 900 / Math.max(innerWidth, VH())) * Math.min(2, devicePixelRatio); c.width = innerWidth * k; c.height = VH() * k; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.textBaseline = 'middle';
   const wide = asp > 1, sz = (wide ? VH() * .125 : innerWidth * .165) * k, pos = wide ? [[.05, .24, 0], [.95, .20, 1], [.07, .56, 0], [.95, .50, 1], [.80, .80, 1]] : [[.05, .185, 0], [.95, .285, 1], [.05, .455, 0], [.95, .555, 1], [.06, .635, 0]];
-  HIDDEN[st.lead].forEach((s, i) => { const [a, b, r] = pos[i]; x.font = `${sz * (i === 3 ? .82 : 1)}px LabSerif, Georgia, serif`; x.textAlign = r ? 'right' : 'left'; x.fillText(s, a * c.width, b * c.height); });
+  HIDDEN[st.lead].map(s => L(s)).forEach((s, i) => { const [a, b, r] = pos[i]; x.font = `${sz * (zh ? .74 : i === 3 ? .82 : 1)}px LabSerif, LabSerifZH, Georgia, serif`; x.textAlign = r ? 'right' : 'left'; x.fillText(s, a * c.width, b * c.height); });
   free(T.notes); T.notes = target(c.width, c.height, { mip: true }); gl.bindTexture(gl.TEXTURE_2D, T.notes.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.generateMipmap(gl.TEXTURE_2D);
 }
 const VH = () => cv.clientHeight || innerHeight;
 function drawLabel() {
   const c = document.createElement('canvas'); c.width = 704; c.height = 220; const x = c.getContext('2d'); x.fillStyle = '#fbfaf7'; x.fillRect(0, 0, 704, 220); x.fillStyle = '#111827'; x.strokeStyle = 'rgba(17,24,39,.55)'; x.lineWidth = 1.5; x.strokeRect(13, 13, 678, 194);
-  x.textBaseline = 'alphabetic'; x.font = '118px LabSerif, serif'; x.fillText('Blend ' + st.dials.join('·'), 36, 126); x.font = '600 34px Hanken, sans-serif';
-  x.fillText(formula(st.dials).map(f => `${f.word} ${f.pct}%`).join('   '), 38, 178);
+  x.textBaseline = 'alphabetic'; x.font = `${zh ? 88 : 118}px LabSerif, LabSerifZH, serif`; x.fillText(L('Blend {0}', st.dials.join('·')), 36, zh ? 116 : 126); x.font = '600 34px Hanken, HankenZH, sans-serif';
+  x.fillText(formula(st.dials).map(f => `${L(f.word)} ${f.pct}%`).join('   '), 38, 178);
   gl.bindTexture(gl.TEXTURE_2D, T.label.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D);
 }
 
@@ -220,10 +230,12 @@ const KIND = { peel: 0, cardamom: 0, leaf: 1, moss: 0, cedar: 0, amber: 2 }, TIE
 // name, angle round the bottle, height, reach across, size, spin
 const ORBIT = [['peel', .35, 1.25, 1.02, .36, .31], ['leaf', 1.80, .15, 1.0, .40, -.22], ['cedar', 2.5, 1.95, 1.0, .33, .26], ['cardamom', 3.7, .55, 1.08, .25, -.35], ['amber', 4.75, 1.5, .95, .24, .28], ['moss', 5.6, -.55, 1.02, .30, .2], ['leaf', 3.3, 2.35, .95, .30, .27], ['peel', 5.15, .35, 1.1, .27, -.3], ['cedar', -.3, -.45, 1.05, .27, -.24], ['amber', 2.3, .9, 1.12, .17, .33], ['cardamom', 6.0, 2.1, 1.02, .19, .3], ['moss', 2.85, -.15, 1.1, .20, -.2]];
 let plants = null;
-function loadPlants() { if (plants || !gl) return; plants = []; fetch('assets/plants.bin.gz').then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(async b => { const h = new Uint8Array(b, 0, 2); if (h[0] === 31 && h[1] === 139) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); T.plantBuf = b; upPlants(); busy = performance.now(); }).catch(e => { plants = null; console.warn('raw materials did not load', e); }); }
-function upPlants() {
-  T.vao = {}; for (const k in PL) { const o = PL[k], v = T.vao[k] = gl.createVertexArray(); gl.bindVertexArray(v); buf(new Uint8Array(T.plantBuf, o.v, o.nv * 16), new Uint16Array(T.plantBuf, o.i, o.ni)); [[0, 4, gl.SHORT, 0], [1, 4, gl.BYTE, 8], [2, 4, gl.UNSIGNED_BYTE, 12]].forEach(([l, n, t, f]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, t, true, 16, f); }); } gl.bindVertexArray(null);
-  const t = coarse ? 320 : 448; T.atlas = target(t * 4, t * 3, { mip: true, depth: true }); plants = ORBIT;
+function loadPlants() { if (plants || !gl) return; plants = []; fetch('assets/plants.bin.gz').then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(async b => { const h = new Uint8Array(b, 0, 2); if (h[0] === 31 && h[1] === 139) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); T.plantBuf = b; await upPlants(true); busy = performance.now(); }).catch(e => { plants = null; console.warn('raw materials did not load', e); }); }
+async function upPlants(gently) { // gently: one model a frame, each drawn once out of sight, so nothing stutters when they first appear
+  const mine = T, wait = () => gently && new Promise(r => requestAnimationFrame(r)); T.vao = {}; const t = coarse ? 320 : 448; T.atlas = target(t * 4, t * 3, { mip: true, depth: true });
+  for (const k in PL) { if (gently) { await wait(); if (T !== mine) return; } const o = PL[k], v = T.vao[k] = gl.createVertexArray(); gl.bindVertexArray(v); buf(new Uint8Array(T.plantBuf, o.v, o.nv * 16), new Uint16Array(T.plantBuf, o.i, o.ni)); [[0, 4, gl.SHORT, 0], [1, 4, gl.BYTE, 8], [2, 4, gl.UNSIGNED_BYTE, 12]].forEach(([l, n, t, f]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, t, true, 16, f); }); gl.bindVertexArray(null);
+    if (gently && T.com) { const p = { name: k, i: 0, on: 0, at: [0, 0, 0], size: .01, blur: 0, rot: [1, 0, 0, 0, 1, 0, 0, 0, 1] }; drawAtlas([p], T.com); cards([p], T.raw); } }
+  plants = ORBIT;
 }
 const mul3 = (a, b) => { const r = []; for (let c = 0; c < 3; c++) for (let w = 0; w < 3; w++) r.push(a[w] * b[c * 3] + a[3 + w] * b[c * 3 + 1] + a[6 + w] * b[c * 3 + 2]); return r; };
 const rx = a => [1, 0, 0, 0, Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a)], ry = a => [Math.cos(a), 0, -Math.sin(a), 0, 1, 0, Math.sin(a), 0, Math.cos(a)], rz3 = a => [Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 1];
@@ -267,7 +279,7 @@ function draw(dt) {
   R = mul(mul([cr, sr, 0, -sr, cr, 0, 0, 0, 1], [1, 0, 0, 0, cp, sp, 0, -sp, cp]), [cy, 0, -sy, 0, 1, 0, sy, 0, cy]);
   const C = [0, view.cy + (calm ? 0 : Math.sin(st.t * .8) * .022 * (1 - story.tr * (fall.down ? 1 : .4))), 0], nl = [-slx.x, 1, -slz.x], q = Math.hypot(...nl), nw = nl.map(v => v / q), NL = [0, 1, 2].map(i => R[i * 3] * nw[0] + R[i * 3 + 1] * nw[1] + R[i * 3 + 2] * nw[2]);
   const mix = mixS.map(s => clamp(s.x, 0, 1.05)), CR = [S.CAU.x0, S.CAU.x1, S.CAU.z0, S.CAU.z1];
-  const com = { uWall: wall, uMix: mix, uT: st.t % 1000, uC: C, uR: R, uNL: NL, uH: -.5 + Math.max(0, lay.fill.x) * .80, uFrac: [clamp(lay.oud.x, 0, 1) - (lay.oud.to ? 0 : .1), clamp(lay.fig.x, 0, 1) + (st.dials[0] ? 0 : .3), stir], uRip: rip, uL: sun, uKey: key, uGlow: glow, uShift: view.shift, uLift: story.lift * 1.12, uDyeK: 1 - .6 * story.ent, uTray: [(1 - story.tr) * 3.4, ss(0, .04, story.tr)], uDialOn: 1 - ss(.1, .5, story.ent), uCR: CR, uDial: view.dials.flat(), uDR: view.dr, uInk: ink, uCam: view.cam, uEye: view.eye, uFov: view.fov, uVP: view.VP };
+  const com = { uWall: wall, uMix: mix, uT: st.t % 1000, uC: C, uR: R, uNL: NL, uH: -.5 + Math.max(0, lay.fill.x) * .80, uFrac: [clamp(lay.oud.x, 0, 1) - (lay.oud.to ? 0 : .1), clamp(lay.fig.x, 0, 1) + (st.dials[0] ? 0 : .3), stir], uRip: rip, uL: sun, uKey: key, uGlow: glow, uShift: view.shift, uLift: story.lift * 1.12, uDyeK: 1 - .6 * story.ent, uTray: [(1 - story.tr) * 3.4, ss(0, .04, story.tr)], uDialOn: 1 - ss(.1, .5, story.ent), uCR: CR, uDial: view.dials.flat(), uDR: view.dr, uInk: ink, uCam: view.cam, uEye: view.eye, uFov: view.fov, uVP: view.VP }; T.com = com;
   // moving glass, moving light
   if (frame % (coarse ? 2 : 1) === 0 || dt === 0) { to(T.sha); use(P.shadow, com); quad(); to(T.cau); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.colorMask(true, true, true, false); use(P.caustic, com); gl.bindVertexArray(vaoG); gl.drawElements(gl.TRIANGLES, nG, gl.UNSIGNED_INT, 0); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true); }
   if (!calm && dt > 0) flow(Math.min(dt, .033));
@@ -345,25 +357,25 @@ const release = () => { if (!holding) return; holding = false; press.to = 0; noz
 noz.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); noz.setPointerCapture(e.pointerId); down(); }); noz.addEventListener('pointerup', release); noz.addEventListener('pointercancel', release); noz.addEventListener('contextmenu', e => e.preventDefault());
 noz.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); down(); } }); noz.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(); } }); noz.addEventListener('blur', release);
 function spray(p) {
-  A.hiss(p); navigator.vibrate?.(18); st.sprayed = true; root.classList.add('sprayed'); say(`The glass has misted over. Notes underneath: ${HIDDEN[st.lead].join(', ')}.`); if (!gl || !T.fog) { flatNotes(); return; }
+  A.hiss(p); navigator.vibrate?.(18); st.sprayed = true; root.classList.add('sprayed'); say(L('The glass has misted over. Notes underneath: {0}.', HIDDEN[st.lead].map(s => L(s)).join(L(', ')))); if (!gl || !T.fog) { flatNotes(); return; }
   if (st.renote) { drawNotes(); st.renote = false; } Object.assign(fog, { t: 0, front: 0, power: .62 + .5 * p, level: 1, cells: new Set(), clear: false, from: [...view.nozzle] }); drips = []; slz.v += .7 * p;
   if (!calm) for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; splat(fog.from[0], fog.from[1], fog.from[0] + Math.cos(a) * .05 / asp, fog.from[1] + Math.sin(a) * .05, Math.cos(a) * 1.6 * p, Math.sin(a) * 1.6 * p, .05, pigment(.02 * p), .03); }
 }
 $('#clear').addEventListener('click', () => { fog.clear = true; });
-function flatNotes() { const e = $('#flatnotes'); e.textContent = HIDDEN[st.lead].join(', '); }
+function flatNotes() { const e = $('#flatnotes'); e.textContent = HIDDEN[st.lead].map(s => L(s)).join(L(', ')); }
 
 // bottling
 const go = $('#go'), near = $('#near');
 function uncork() { st.bottled = false; st.clacked = false; words(); }
-go.addEventListener('click', () => { if (st.bottled) { place(); goTo('tray'); return; } if (!st.dials.some(Boolean)) return; if (gl && T.label) drawLabel(); st.bottled = true; st.clacked = false; fog.clear = true; const f = formula(st.dials).map(n => `${n.name} ${n.pct}%`).join(', '); say(`Bottled. ${f}.`); words(); });
+go.addEventListener('click', () => { if (st.bottled) { place(); goTo('tray'); return; } if (!st.dials.some(Boolean)) return; if (gl && T.label) drawLabel(); st.bottled = true; st.clacked = false; fog.clear = true; const f = formula(st.dials).map(n => `${L(n.name)} ${n.pct}%`).join(L(', ')); say(L('Bottled. {0}.', f)); words(); });
 near.addEventListener('click', () => { if (st.bottled) { uncork(); return; } const s = closest(st.dials); if (st.bottled) uncork(); s.dials.forEach((v, i) => setTimeout(() => { let k = 0; const f = () => { const d = v - st.dials[i]; if (d && k++ < 12) { setDial(i, st.dials[i] + Math.sign(d)); setTimeout(f, 55); } }; f(); }, i * 130)); st.sig = s; words(); setTimeout(() => { st.sig = s; words(); }, 1300); });
 if (matchMedia('(hover: hover)').matches) for (const b of [go]) { const x = new Spring(0, 170, 13), y = new Spring(0, 170, 13); let run = false; const f = () => { x.step(1 / 60); y.step(1 / 60); b.style.translate = `${x.x}px ${y.x}px`; if (x.still && y.still) run = false; else requestAnimationFrame(f); }; // leans towards the cursor
   addEventListener('pointermove', e => { if (calm) return; const r = b.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2 + x.x, dy = e.clientY - r.top - r.height / 2 + y.x, n = Math.hypot(dx, dy) < 150; x.to = n ? dx * .16 : 0; y.to = n ? dy * .22 : 0; if (!run && !(x.still && y.still)) { run = true; requestAnimationFrame(f); } }, { passive: true }); }
 
 const RAW = [['bergamot peel', 'cracked cardamom'], ['fig leaf', 'damp moss'], ['charred cedar', 'raw amber']];
-const raw = p => { const l = RAW.filter((_, i) => p[i]).flat(); return l.length ? (s => s[0].toUpperCase() + s.slice(1))(l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l.at(-1) : l[0]) + '. Turn a dial to nothing and its two leave.' : 'Pour a blend first and its raw materials appear here.'; };
+const raw = p => { const l = RAW.filter((_, i) => p[i]).flat().map(s => L(s)); if (!l.length) return L('Pour a blend first and its raw materials appear here.'); const s = zh ? l.join('、') : l.slice(0, -1).join(', ') + ' and ' + l.at(-1); return L('{0}. Turn a dial to nothing and its two leave.', s[0].toUpperCase() + s.slice(1)); };
 const hr = $('#hr'), PH = ['First blast', 'The heart', 'Skin scent'], PT = ['High noon. Everything at once, and very bright.', 'Golden hour. The top has gone and the middle opens up.', 'Candlelight. Only the wearer can still smell it.'];
-function left() { const s = +hr.value, h = hoursAt(s), w = wear(st.dials, h), top = Math.max(...wear(st.dials, 0), .001), i = s < 22 ? 0 : s < 72 ? 1 : 2, t = clock(h); $('#time').textContent = t; $('#phase').textContent = PH[i]; $('#ptext').textContent = PT[i]; hr.setAttribute('aria-valuetext', `${t}, ${PH[i]}`); hr.style.setProperty('--v', s / 100); document.querySelectorAll('#left i').forEach((e, k) => { e.style.transform = `scaleX(${w[k] / top})`; }); document.querySelectorAll('#left b').forEach((e, k) => { const v = wear(st.dials, 0)[k]; e.textContent = v ? Math.round(w[k] / v * 100) + '%' : 'none'; }); document.querySelectorAll('#stops button').forEach((e, k) => e.setAttribute('aria-pressed', String(Math.abs(+e.dataset.s - s) < 2))); story.s.to = s; busy = performance.now(); return t; }
+function left() { const s = +hr.value, h = hoursAt(s), w = wear(st.dials, h), top = Math.max(...wear(st.dials, 0), .001), i = s < 22 ? 0 : s < 72 ? 1 : 2, t = clock(h); $('#time').textContent = t; $('#phase').textContent = L(PH[i]); $('#ptext').textContent = L(PT[i]); hr.setAttribute('aria-valuetext', t + L(', ') + L(PH[i])); hr.style.setProperty('--v', s / 100); document.querySelectorAll('#left i').forEach((e, k) => { e.style.transform = `scaleX(${w[k] / top})`; }); document.querySelectorAll('#left b').forEach((e, k) => { const v = wear(st.dials, 0)[k]; e.textContent = v ? Math.round(w[k] / v * 100) + '%' : L('none'); }); document.querySelectorAll('#stops button').forEach((e, k) => e.setAttribute('aria-pressed', String(Math.abs(+e.dataset.s - s) < 2))); story.s.to = s; busy = performance.now(); return t; }
 let lastT = ''; hr.addEventListener('input', () => { const t = left(); if (t !== lastT && +t.slice(-2) % 15 === 0) { A.tick(2, true); navigator.vibrate?.(4); } lastT = t; });
 document.querySelectorAll('#stops button').forEach(b => b.addEventListener('click', () => { hr.value = b.dataset.s; left(); A.tick(1, true); }));
 const goTo = t => { const y = t === 'top' ? 0 : t === 'inside' ? secs[0].offsetTop + 2 : t === 'hours' ? secs[1].offsetTop : secs[2].offsetTop; scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' }); };
@@ -371,34 +383,36 @@ document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', 
 
 // ---------------------------------------------------------------- the tray and the pretend checkout
 const mk = (tag, text, props = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; for (const k in props) k in e ? e[k] = props[k] : e.setAttribute(k, props[k]); return e; }, gbp = n => '£' + n;
-function place() { if (!st.dials.some(Boolean)) return; tray = TR.add(tray, st.dials); fall.down = false; fall.fresh = true; fall.y = Math.max(fall.y, .32); fall.v = 0; saveTray(); cart(); const d = TR.describe(st.dials); say(`${d.name} is on the tray. ${d.parts}.`); busy = performance.now(); if (!gl) A.tink(); }
+function place() { if (!st.dials.some(Boolean)) return; tray = TR.add(tray, st.dials); fall.down = false; fall.fresh = true; fall.y = Math.max(fall.y, .32); fall.v = 0; saveTray(); cart(); const d = TR.describe(st.dials, L); say(L('{0} is on the tray. {1}.', d.name, d.parts)); busy = performance.now(); if (!gl) A.tink(); }
 function cart() {
   const n = TR.count(tray), here = tray.some(i => i.id === TR.idOf(st.dials)), any = st.dials.some(Boolean), box = $('#items'), was = document.activeElement?.dataset?.k;
-  box.replaceChildren(...tray.map(i => { const d = TR.describe(i.dials), li = mk('li'), t = mk('div'), c = mk('div', null, { className: 'qty' }); t.append(mk('strong', d.name), mk('span', `${d.kind}, 50 ml`), mk('span', d.parts));
+  box.replaceChildren(...tray.map(i => { const d = TR.describe(i.dials, L), li = mk('li'), t = mk('div'), c = mk('div', null, { className: 'qty' }); t.append(mk('strong', d.name), mk('span', L('{0}, 50 ml', d.kind)), mk('span', d.parts));
     const b = (s, l, q) => { const e = mk('button', s, { 'aria-label': l }); e.dataset.k = i.id + s; e.disabled = q > TR.MOST; e.addEventListener('click', () => { tray = TR.setQty(tray, i.id, q); saveTray(); A.tick(1, q > i.qty); cart(); }); return e; };
-    c.append(b('\u2212', `One fewer ${d.name}`, i.qty - 1), mk('span', i.qty), b('+', `One more ${d.name}`, i.qty + 1), mk('b', gbp(d.price * i.qty))); li.append(t, c); return li; }));
-  if (was) box.querySelector(`[data-k="${CSS.escape(was)}"]`)?.focus(); $('#place').hidden = here || !any; $('#place').textContent = `Set ${any ? TR.describe(st.dials).name : 'it'} on the tray`; $('#place').className = n ? 'link' : 'solid'; $('#pay').hidden = !n; $('#pay').textContent = `Try the checkout, ${gbp(TR.subtotal(tray))}`; $('#empty').textContent = n ? '' : any ? 'Nothing on the velvet yet.' : 'Pour a blend first, then set it down here.';
+    c.append(b('\u2212', L('One fewer {0}', d.name), i.qty - 1), mk('span', i.qty), b('+', L('One more {0}', d.name), i.qty + 1), mk('b', gbp(d.price * i.qty))); li.append(t, c); return li; }));
+  if (was) box.querySelector(`[data-k="${CSS.escape(was)}"]`)?.focus(); $('#place').hidden = here || !any; $('#place').textContent = any ? L('Set {0} on the tray', TR.describe(st.dials, L).name) : L('Set it on the tray'); $('#place').className = n ? 'link' : 'solid'; $('#pay').hidden = !n; $('#pay').textContent = L('Try the checkout, {0}', gbp(TR.subtotal(tray))); $('#empty').textContent = n ? '' : L(any ? 'Nothing on the velvet yet.' : 'Pour a blend first, then set it down here.');
   document.querySelectorAll('.count').forEach(e => { e.textContent = n ? ` ${n}` : ''; }); $('#traylink').hidden = !n;
 }
 $('#place').addEventListener('click', place);
 const dlg = $('#checkout'), how = () => dlg.querySelector('input[name=how]:checked').value;
 const sums = () => { $('#sum').textContent = gbp(TR.total(tray, how())); };
-$('#pay').addEventListener('click', () => { $('#lines').replaceChildren(...tray.map(i => { const d = TR.describe(i.dials), li = mk('li'); li.append(mk('span', `${i.qty} \u00d7 ${d.name}`), mk('b', gbp(d.price * i.qty))); return li; })); $('#done').hidden = true; $('#order').hidden = false; sums(); release(); dlg.showModal(); });
+$('#pay').addEventListener('click', () => { $('#lines').replaceChildren(...tray.map(i => { const d = TR.describe(i.dials, L), li = mk('li'); li.append(mk('span', `${i.qty} \u00d7 ${d.name}`), mk('b', gbp(d.price * i.qty))); return li; })); $('#done').hidden = true; $('#order').hidden = false; sums(); release(); dlg.showModal(); });
 dlg.addEventListener('change', sums); dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.querySelectorAll('.shut').forEach(b => b.addEventListener('click', () => dlg.close()));
-$('#order').addEventListener('submit', e => { e.preventDefault(); const t = TR.total(tray, how()), n = TR.count(tray), g = $('#gift').value.trim(); $('#thanks').textContent = `${n} ${n === 1 ? 'bottle' : 'bottles'}, ${gbp(t)}, ${TR.DELIVERY[how()].name.toLowerCase()}.${g ? ` The card would read: \u201c${g}\u201d` : ''}`; $('#order').hidden = true; $('#done').hidden = false; $('#done h2').focus(); A.clack(); tray = []; saveTray(); $('#order').reset(); cart(); });
+$('#order').addEventListener('submit', e => { e.preventDefault(); const t = TR.total(tray, how()), n = TR.count(tray), g = $('#gift').value.trim(); $('#thanks').textContent = L(n === 1 ? '{0} bottle, {1}, {2}.' : '{0} bottles, {1}, {2}.', n, gbp(t), L(TR.DELIVERY[how()].name).toLowerCase()) + (g ? L(' The card would read: \u201c{0}\u201d', g) : ''); $('#order').hidden = true; $('#done').hidden = false; $('#done h2').focus(); A.clack(); tray = []; saveTray(); $('#order').reset(); cart(); });
 
 let sayT; const say = s => { clearTimeout(sayT); sayT = setTimeout(() => { $('#live').textContent = s; }, 250); };
 function words() {
   root.classList.toggle('bottled', st.bottled);
-  const p = percents(st.dials), any = st.dials.some(Boolean); document.querySelectorAll('.dial').forEach((el, i) => { el.querySelector('output').textContent = p[i] + '%'; const s = el.querySelector('[role=slider]'); s.setAttribute('aria-valuenow', st.dials[i]); s.style.setProperty('--a', (st.dials[i] - 5) * 27 + 'deg'); s.setAttribute('aria-valuetext', `${st.dials[i]} of ${MAX}, ${p[i]} percent of the blend`); });
-  go.textContent = st.bottled ? 'Add it to the tray' : 'Bottle this blend'; go.disabled = !any; near.disabled = !any; const s = st.sig && st.sig.dials.every((v, i) => v === st.dials[i]) ? st.sig : null; if (!s && st.sig && !words.w) st.sig = null;
+  const p = percents(st.dials), any = st.dials.some(Boolean); document.querySelectorAll('.dial').forEach((el, i) => { el.querySelector('output').textContent = p[i] + '%'; const s = el.querySelector('[role=slider]'); s.setAttribute('aria-valuenow', st.dials[i]); s.style.setProperty('--a', (st.dials[i] - 5) * 27 + 'deg'); s.setAttribute('aria-valuetext', L('{0} of {1}, {2} percent of the blend', st.dials[i], MAX, p[i])); });
+  go.textContent = L(st.bottled ? 'Add it to the tray' : 'Bottle this blend'); go.disabled = !any; near.disabled = !any; const s = st.sig && st.sig.dials.every((v, i) => v === st.dials[i]) ? st.sig : null; if (!s && st.sig && !words.w) st.sig = null;
   cart();
   document.querySelectorAll('[data-dials]').forEach(e => { e.textContent = st.dials.join('·'); }); $('#raw').textContent = raw(p); left();
-  $('#sig').textContent = !any ? 'Turn a dial to start pouring.' : s ? `${s.name}. ${s.line}` : st.bottled ? 'Your blend is capped and labelled.' : ''; near.textContent = st.bottled ? 'Open it again' : 'Closest signature'; near.hidden = !!s && !st.bottled; $('h1 span').textContent = any ? `, ${NOTES[st.lead].name} leading` : '';
-  const f = $('#flask'); const m = p; f.style.background = `linear-gradient(0deg,#5a2c10 0 ${m[2]}%,#6fae3c ${m[2]}% ${m[2] + m[1]}%,#f2e04a ${m[2] + m[1]}% 100%)`; $('#flatword').textContent = any ? NOTES[st.lead].word : '';
+  $('#sig').textContent = !any ? L('Turn a dial to start pouring.') : s ? L('{0}. {1}', L(s.name), L(s.line)) : st.bottled ? L('Your blend is capped and labelled.') : ''; near.textContent = L(st.bottled ? 'Open it again' : 'Closest signature'); near.hidden = !!s && !st.bottled; $('h1 span').textContent = any ? L(', {0} leading', L(NOTES[st.lead].name)) : '';
+  const f = $('#flask'); const m = p; f.style.background = `linear-gradient(0deg,#5a2c10 0 ${m[2]}%,#6fae3c ${m[2]}% ${m[2] + m[1]}%,#f2e04a ${m[2] + m[1]}% 100%)`; $('#flatword').textContent = any ? L(NOTES[st.lead].word) : '';
 }
 
-const snd = $('#sound'); snd.addEventListener('click', async () => { const was = snd.getAttribute('aria-pressed') === 'true'; if (was) A.stop(); else { try { await A.start(); A.tick(1, true); } catch { return; } } snd.setAttribute('aria-pressed', String(!was)); snd.textContent = was ? 'Sound off' : 'Sound on'; });
+const snd = $('#sound'); snd.addEventListener('click', async () => { const was = snd.getAttribute('aria-pressed') === 'true'; if (was) A.stop(); else { try { await A.start(); A.tick(1, true); } catch { return; } } snd.setAttribute('aria-pressed', String(!was)); sndText(); });
+function sndText() { $('#sound span').textContent = L(snd.getAttribute('aria-pressed') === 'true' ? 'Sound on' : 'Sound off'); }
+let turn = 0; $('#lang').addEventListener('click', async () => { zh = !zh; const me = ++turn; try { localStorage.setItem('sfl-lang', zh ? 'zh' : 'en'); } catch {} speak(); sndText(); words(); try { await zhFonts(); } catch {} if (me !== turn) return; if (ready && gl) { typeKey = ''; drawNotes(); drawLabel(); if (hold) draw(0); } layout(); busy = performance.now(); });
 
 // ---------------------------------------------------------------- the clock
 const perf = Q.has('perf') && document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'perf' })); let acc = [], hold = Q.has('hold'), coolQ = 0, slow = 0;
@@ -414,9 +428,9 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
 cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ready = false; }); cv.addEventListener('webglcontextrestored', () => { W = H = 0; boot(); });
 addEventListener('pageshow', e => { if (e.persisted && gl?.isContextLost()) location.reload(); });
 async function boot() {
-  words(); await Promise.race([Promise.allSettled([document.fonts.load('40px LabSerif'), document.fonts.load('500 20px Hanken')]), new Promise(r => setTimeout(r, 2500))]);
+  speak(); sndText(); words(); await Promise.race([Promise.allSettled([zhFonts(), document.fonts.load('40px LabSerif'), document.fonts.load('500 20px Hanken')]), new Promise(r => setTimeout(r, 2500))]);
   if (!gl || !okFloat) { layout(); root.classList.add('ready'); const f = () => { follow(.3); }; addEventListener('scroll', f, { passive: true }); f(); return; }
-  try { initGL(); if (T0buf) { T.plantBuf = T0buf; upPlants(); } drawWord(st.lead, 200); layout(); drawLabel(); update(0); draw(0); ready = true; busy = last = performance.now(); root.classList.add('ready'); }
+  try { initGL(); if (T0buf) { T.plantBuf = T0buf; upPlants(); } drawWord(st.lead, 200); layout(); drawLabel(); update(0); draw(0); ready = true; busy = last = performance.now(); root.classList.add('ready'); if (!navigator.connection?.saveData) setTimeout(loadPlants, 1800); }
   catch (e) { console.error(e); root.classList.add('flat', 'ready'); }
 }
 window.__lab = { st, fog, story, fall, tray: () => tray, loadPlants, plantsReady: () => !!plants?.length, view, to(y) { scrollTo({ top: y, behavior: 'instant' }); story.y = scrollY; }, at(p) { const a = secs[0].offsetTop, b = secs[1].offsetTop; this.to(a + p * (b - a - innerHeight)); }, run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { mist(dt); update(dt); draw(dt); } gl.finish(); }, step(s, n = Math.ceil(s * 30)) { for (let i = 0; i < n; i++) { mist(s / n); update(s / n); if (gl) { flow(s / n); pass('heat', T.heat, { uS: T.heat, uK: Math.exp(-s / n * .55) }); } if (fog.t < 60) { while (wipes.length) { const v = wipes.shift(); pass('fog', T.fog, { uS: T.fog, uFrom: [0, 0, 0, 0], uSeg: v.slice(0, 4), uRad: v[4], uDry: 0 }); } pass('fog', T.fog, { uS: T.fog, uFrom: [...fog.from, fog.front, fog.amt], uSeg: [0, 0, 0, 0], uRad: 0, uDry: fog.dry * s / n }); } } }, draw() { for (let i = 0; i < 7; i++) draw(0); gl.finish(); }, setDial, spray, yaw, slx, press, cap, wipe(a) { for (let i = 1; i < a.length; i++) { wipes.push([...a[i - 1], ...a[i], .05]); } } };
