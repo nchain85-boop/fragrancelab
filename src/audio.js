@@ -41,3 +41,5 @@ export function press() { if (live()) { burst(now(), .02, 'bandpass', 900, 1.5, 
 export function hiss(p) { if (!live()) return; const t = now(), len = .35 + p * .75; const a = burst(t, len, 'bandpass', 6200, .8, .34 + p * .2, .012); a.b.frequency.setTargetAtTime(3300, t + .05, len * .5); burst(t, .05, 'highpass', 7000, .7, .3); }
 export function clack() { if (!live()) return; const t = now(); burst(t, .02, 'bandpass', 2600, 1.2, .9); ping(t, 185, .09, .5); ping(t, 1240, .06, .12); ping(t, 2710, .05, .06); burst(t + .034, .012, 'bandpass', 3400, 2, .3); }
 export function squeak(v) { if (live()) burst(now(), .07, 'bandpass', 700 + v * 500, 3, Math.min(.09, v * .05), .02); }
+export function lift() { if (!live()) return; const t = now(); burst(t, .03, 'bandpass', 1900, 1.4, .35); ping(t, 320, .06, .14); ping(t + .004, 2210, .16, .035); }
+export function slide() { if (!live()) return; const t = now(), a = burst(t, .42, 'bandpass', 1500, 2.2, .10, .12); a.b.frequency.linearRampToValueAtTime(3600, t + .4); ping(t + .40, 3120 * vary(.03), .5, .03); }

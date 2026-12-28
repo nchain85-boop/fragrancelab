@@ -1,7 +1,8 @@
 import * as S from './shaders.js';
 import G from './glyphs.json';
 import * as A from './audio.js';
-import { NOTES, MAX, percents, mood, layers, leader, closest, formula, clampDial } from './blend.js';
+import { NOTES, MAX, percents, mood, layers, leader, closest, formula, clampDial, wear, hoursAt, clock } from './blend.js';
+import PL from './plants.json';
 
 const $ = s => document.querySelector(s), root = document.documentElement;
 const cv = $('canvas'), Q = new URLSearchParams(location.search);
@@ -26,6 +27,8 @@ const L0 = layers(st.dials), lay = { oud: new Spring(L0.oud, 30, 7), fig: new Sp
 const ang = st.dials.map(v => new Spring(v, 520, 21));
 const press = new Spring(0, 700, 26), cap = new Spring(0, 60, 13), lab = new Spring(0, 9, 6);
 const yaw = { x: -.42, v: 0, hold: false }, pitch = new Spring(0, 60, 7), roll = new Spring(0, 60, 6), slx = new Spring(0, 95, 3.2), slz = new Spring(0, 95, 3.2);
+// where the visitor is on the page: 0 the dials, then the bottle coming apart, then the eight hours
+const story = { y: 0, ent: 0, cap: 0, up: 0, lift: 0, peel: 0, plant: 0, back: 0, dec: 0, step: -1, h: 0, s: new Spring(0, 38, 9), flick: 1 };
 let stir = .25, rip = 0, wordOn = 1, wordShown = st.lead, charge = 0, holding = false, tilt = [0, 0];
 const fog = { front: 9, amt: 0, dry: 0, level: 0, t: 99, cells: new Set(), from: [.5, .5] };
 
@@ -54,13 +57,14 @@ function set(vals) {
       case gl.FLOAT_MAT3: gl.uniformMatrix3fv(u.l, false, v); break; case gl.FLOAT_MAT4: gl.uniformMatrix4fv(u.l, false, v); break;
       case gl.SAMPLER_2D: gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v.tex || v); gl.uniform1i(u.l, unit++); break; } }
 }
-function target(w, h, { half = false, mip = false, ms = false } = {}) {
+function target(w, h, { half = false, mip = false, ms = false, depth = false } = {}) {
   w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h)); const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   const lv = mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1; gl.texStorage2D(gl.TEXTURE_2D, lv, half ? gl.RGBA16F : gl.RGBA8, w, h);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); const o = { tex, fb, w, h, mip, rb: [] };
+  if (depth) { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, r); o.rb.push(r); }
   if (ms) { o.ms = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, o.ms); for (const [f, a] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, f, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a, gl.RENDERBUFFER, r); o.rb.push(r); } }
   return o;
 }
@@ -86,8 +90,9 @@ function buildDial() { // turned on a lathe: outline, then spun
 const buf = (v, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, i, gl.STATIC_DRAW); };
 
 let coarse = matchMedia('(pointer: coarse)').matches || Q.has('lite');
+let T0buf = null;
 function initGL() {
-  P = {}; T = {}; P.caustic = program(S.causticVS, S.causticFS); P.shadow = program(S.quadVS, S.shadowFS); P.back = program(S.quadVS, S.backFS); P.dial = program(S.dialVS, S.dialFS); P.bottle = program(S.quadVS, S.bottleFS); P.post = program(S.quadVS, S.postFS); P.steady = program(S.quadVS, S.steadyFS);
+  T0buf = T.plantBuf || null; P = {}; T = {}; P.caustic = program(S.causticVS, S.causticFS); P.shadow = program(S.quadVS, S.shadowFS); P.back = program(S.quadVS, S.backFS); P.dial = program(S.dialVS, S.dialFS); P.bottle = program(S.quadVS, S.bottleFS); P.post = program(S.quadVS, S.postFS); P.steady = program(S.quadVS, S.steadyFS); P.plant = program(S.plantVS, S.plantFS); P.card = program(S.cardVS, S.cardFS);
   for (const k in S.fluid) P[k] = program(S.quadVS, S.fluid[k]);
   for (const k in P) check(P[k], k);
   vaoQ = gl.createVertexArray(); buildDial();
@@ -116,12 +121,12 @@ function placeWord() { // box in 0..1 screen space, from the bottom left
 }
 const HIDDEN = [['cold gin', 'white pith', 'wet slate', 'cracked cardamom', 'salt'], ['snapped stem', 'green milk', 'damp moss', 'warm shade', 'rain'], ['charred cedar', 'saddle leather', 'burnt sugar', 'black tea', 'ash']];
 function drawNotes() {
-  const c = document.createElement('canvas'), k = Math.min(1, 900 / Math.max(innerWidth, innerHeight)) * Math.min(2, devicePixelRatio); c.width = innerWidth * k; c.height = innerHeight * k; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.textBaseline = 'middle';
-  const wide = asp > 1, sz = (wide ? H_() * .125 : innerWidth * .165) * k, pos = wide ? [[.05, .24, 0], [.95, .20, 1], [.07, .56, 0], [.95, .50, 1], [.80, .80, 1]] : [[.05, .185, 0], [.95, .285, 1], [.05, .455, 0], [.95, .555, 1], [.06, .635, 0]];
+  const c = document.createElement('canvas'), k = Math.min(1, 900 / Math.max(innerWidth, VH())) * Math.min(2, devicePixelRatio); c.width = innerWidth * k; c.height = VH() * k; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.textBaseline = 'middle';
+  const wide = asp > 1, sz = (wide ? VH() * .125 : innerWidth * .165) * k, pos = wide ? [[.05, .24, 0], [.95, .20, 1], [.07, .56, 0], [.95, .50, 1], [.80, .80, 1]] : [[.05, .185, 0], [.95, .285, 1], [.05, .455, 0], [.95, .555, 1], [.06, .635, 0]];
   HIDDEN[st.lead].forEach((s, i) => { const [a, b, r] = pos[i]; x.font = `${sz * (i === 3 ? .82 : 1)}px LabSerif, Georgia, serif`; x.textAlign = r ? 'right' : 'left'; x.fillText(s, a * c.width, b * c.height); });
   free(T.notes); T.notes = target(c.width, c.height, { mip: true }); gl.bindTexture(gl.TEXTURE_2D, T.notes.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.generateMipmap(gl.TEXTURE_2D);
 }
-const H_ = () => innerHeight;
+const VH = () => cv.clientHeight || innerHeight;
 function drawLabel() {
   const c = document.createElement('canvas'); c.width = 704; c.height = 220; const x = c.getContext('2d'); x.fillStyle = '#fbfaf7'; x.fillRect(0, 0, 704, 220); x.fillStyle = '#111827'; x.strokeStyle = 'rgba(17,24,39,.55)'; x.lineWidth = 1.5; x.strokeRect(13, 13, 678, 194);
   x.textBaseline = 'alphabetic'; x.font = '118px LabSerif, serif'; x.fillText('Blend ' + st.dials.join('·'), 36, 126); x.font = '600 34px Hanken, sans-serif';
@@ -131,29 +136,37 @@ function drawLabel() {
 
 // ---------------------------------------------------------------- camera and layout
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-function layout() {
-  const cw = innerWidth, ch = innerHeight; asp = cw / ch; const wide = asp > 1, D = 9, pit = wide ? .30 : .33;
-  let hgt = Math.max(4.3, 2.72 / asp), ty = wide ? -.42 : -.158 * hgt; const dz = wide ? 1.35 : 1.85, dr_ = wide ? .26 : .235;
-  // short screens: slide the camera, then step back, until the words under the dials have room
-  const act = $('#act').getBoundingClientRect(), room = wide ? 84 : 14 + 76 + ch - act.top, S_ = Math.sin(pit), C_ = Math.cos(pit), at = (y, z) => { const v = (y - ty) * C_ - z * S_, d = D - ((y - ty) * S_ + z * C_); return ch * (.5 - v * D / d / hgt); };
-  for (let i = 0; i < 40; i++) { const over = at(-1.18, dz + dr_) - (ch - room), top = (wide ? 62 : 78) - at(1.32, 0); if (over <= 0 && top <= 0) break; if (over > 0) ty -= Math.min(.12, over / ch * hgt + .005); else hgt *= 1.03; if (at(1.32, 0) < (wide ? 62 : 78)) hgt *= 1.03; }
-  const fy = hgt / 2 / D, s = Math.sin(pit), c = Math.cos(pit);
+function camera() {
+  const { con: { hgt: h0, ty: t0, pit, D }, wide } = view, e = story.ent, l = Math.max(story.lift, story.up * .45), bk = story.back, k = Math.max(l, story.plant * .8);
+  // apart: step back and keep the parts in the upper part of the screen. Hours: come in close again.
+  const small = wide ? 0 : ss(780, 600, VH()); const h1 = wide ? lerp(4.5, 5.5, l) : Math.max(lerp(5.0, 6.7, l), lerp(2.5, 3.05, k) / asp), t1 = lerp(.28, .84, l) - (wide ? .02 : .13) * h1, h2 = wide ? 4.9 : Math.max(5.9, 2.5 / asp) * (1 + .22 * small), t2 = .15 - (wide ? .13 : .17 + .07 * small) * h2;
+  const hgt = lerp(lerp(h0, h1, e), h2, bk), ty = lerp(lerp(t0, t1, e), t2, bk), sx = wide ? lerp(e * .30, 0, bk) : 0, fy = hgt / 2 / D, s = Math.sin(pit), c = Math.cos(pit);
   const eye = [0, ty + D * s, D * c], X = [1, 0, 0], Z = [0, s, c], Y = cross(Z, X); const f = [fy * asp, fy], n = 1, fr = 30;
   const tr = [0, -(Y[1] * eye[1] + Y[2] * eye[2]), -(Z[1] * eye[1] + Z[2] * eye[2])];
   const a = -(fr + n) / (fr - n), b = -2 * fr * n / (fr - n);
   view.VP = [1 / f[0], 0, 0, 0, 0, Y[1] / f[1], a * Z[1], -Z[1], 0, Y[2] / f[1], a * Z[2], -Z[2], 0, tr[1] / f[1], a * tr[2] + b, -tr[2]];
-  view.eye = eye; view.cam = [...X, ...Y, ...Z]; view.fov = f; view.dr = dr_; const dx = wide ? .92 : .77;
-  view.dials = [[-dx, -1.18, dz], [0, -1.18, dz], [dx, -1.18, dz]];
-  view.bottle = proj([0, 0, 0]);
+  for (let i = 0; i < 4; i++) view.VP[i * 4] += sx * view.VP[i * 4 + 3];
+  view.shift = [sx, 0]; view.eye = eye; view.cam = [...X, ...Y, ...Z]; view.fov = f; const away = e > .97 ? 60 : e * 2.6;
+  view.dials = [[-view.dx, -1.18, view.dz + away], [0, -1.18, view.dz + away], [view.dx, -1.18, view.dz + away]]; view.cy = -.28 * story.lift; view.bottle = proj([0, view.cy, 0]);
+}
+function layout() {
+  const cw = innerWidth, ch = VH(); asp = cw / ch; const wide = asp > 1, D = 9, pit = wide ? .30 : .33;
+  let hgt = Math.max(4.3, 2.72 / asp), ty = wide ? -.42 : -.158 * hgt; const dz = wide ? 1.35 : 1.85, dr_ = wide ? .26 : .235;
+  // short screens: slide the camera, then step back, until the words under the dials have room
+  const act = $('#act').getBoundingClientRect(), room = wide ? 84 : 14 + 76 + ch - act.top, S_ = Math.sin(pit), C_ = Math.cos(pit), at = (y, z) => { const v = (y - ty) * C_ - z * S_, d = D - ((y - ty) * S_ + z * C_); return ch * (.5 - v * D / d / hgt); };
+  for (let i = 0; i < 40; i++) { const over = at(-1.18, dz + dr_) - (ch - room), top = (wide ? 62 : 78) - at(1.32, 0); if (over <= 0 && top <= 0) break; if (over > 0) ty -= Math.min(.12, over / ch * hgt + .005); else hgt *= 1.03; if (at(1.32, 0) < (wide ? 62 : 78)) hgt *= 1.03; }
+  
+  view.con = { hgt, ty, pit, D }; view.dr = dr_; view.dx = wide ? .92 : .77; view.dz = dz; view.wide = wide; camera();
   if (gl && ready !== null) resize();
   // put the page's own controls where the 3D ones are
   const px = p => { const q = proj(p); return [q[0] * cw, (1 - q[1]) * ch]; };
+  view.key = innerWidth + 'x' + VH(); const hold_ = { ...story }; Object.assign(story, { ent: 0, lift: 0, up: 0, plant: 0, back: 0 }); camera();
   document.querySelectorAll('.dial').forEach((el, i) => { const p = view.dials[i], a_ = px([p[0], -1.05, p[2]]), e = px([p[0] + view.dr, -1.05, p[2]]), r = e[0] - a_[0], low = px([p[0], -1.18, p[2] + view.dr])[1]; el.style.transform = `translate(${a_[0]}px,${a_[1]}px)`; el.style.setProperty('--r', Math.max(30, r * 1.2) + 'px'); el.style.setProperty('--low', low - a_[1] + 14 + 'px'); el.style.setProperty('--w', Math.min(180, (px([view.dials[1][0], 0, dz])[0] - px([view.dials[0][0], 0, dz])[0]) - 8) + 'px'); view.dpx = r; });
-  const n_ = px([0, 1.05, 0]); $('#nozzle').style.transform = `translate(${n_[0]}px,${n_[1]}px)`; view.nozzle = proj([0, 1.05, .1]); typeKey = '';
+  const n_ = px([0, 1.05, 0]); $('#nozzle').style.transform = `translate(${n_[0]}px,${n_[1]}px)`; view.nozzle = proj([0, 1.05, .1]); typeKey = ''; Object.assign(story, hold_); camera();
 }
 const proj = p => { const m = view.VP, w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * .5 + .5, (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * .5 + .5]; };
 function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, coarse ? 2 : 1.75) * qual; const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr); if (w === W && h === H && T.back) return; W = cv.width = w; H = cv.height = h;
+  const dpr = Math.min(devicePixelRatio || 1, coarse ? 2 : 1.75) * qual; const w = Math.round(innerWidth * dpr), h = Math.round(VH() * dpr); if (w === W && h === H && T.back) return; W = cv.width = w; H = cv.height = h;
   free(T.back); free(T.raw); if (T.scene) { free(T.scene.a); free(T.scene.b); } T.back = target(w, h, { ms: true, mip: true }); T.raw = target(w, h); T.scene = pair(w, h, { mip: true }); T.fresh = 1;
   if (!T.dye || Math.abs(T.asp - asp) > .02) { ['vel', 'pr', 'dye', 'heat', 'fog'].forEach(k => { if (T[k]) { free(T[k].a); free(T[k].b); } }); free(T.dv); const f = (n, o) => pair(Math.sqrt(n * asp), Math.sqrt(n / asp), o), h_ = { half: true };
     T.vel = f(150 ** 2, h_); T.pr = f(150 ** 2, h_); T.dv = target(T.vel.a.w, T.vel.a.h, h_); T.dye = f((coarse ? 420 : 560) ** 2, h_); T.heat = f(150 ** 2, h_); T.fog = f((coarse ? 480 : 640) ** 2, h_); T.asp = asp; seed(); }
@@ -167,9 +180,9 @@ function seed() { // one slow pour already under way when the page opens
   for (let i = 0; i < 26; i++) flow(1 / 40);
 }
 function pour(dt) { // two slow, unseen hands keep the oil moving
-  for (let i = 0; i < 2; i++) { const t = st.t * .16 + i * 3.4, p = u => [.5 + .47 * Math.sin(u * 1.3 + i * 2), .56 + .36 * Math.sin(u * 1.9 + i)], a = p(t), b = p(t + dt * .16), k = 1 / dt; splat(...a, ...b, (b[0] - a[0]) * asp * k * .10, (b[1] - a[1]) * k * .10, .06, pigment((.35 + .65 * Math.sin(st.t * .5 + i * 2) ** 2) * dt * (1 + mixS[2].x)), .022 + .018 * mixS[2].x); }
+  for (let i = 0; i < 2; i++) { const t = st.t * .16 + i * 3.4, p = u => [.5 + .47 * Math.sin(u * 1.3 + i * 2), .56 + .36 * Math.sin(u * 1.9 + i)], a = p(t), b = p(t + dt * .16), k = 1 / Math.max(dt, 1e-4); splat(...a, ...b, (b[0] - a[0]) * asp * k * .10, (b[1] - a[1]) * k * .10, .06, pigment((.35 + .65 * Math.sin(st.t * .5 + i * 2) ** 2) * dt * (1 + mixS[2].x)), .022 + .018 * mixS[2].x); }
 }
-function flow(dt) { if (st.t > 0) pour(dt);
+function flow(dt) { if (st.t > 0) pour(dt * (1 - .8 * story.back));
   const thick = mixS[2].x;
   pass('curl', T.vel, { uV: T.vel, uE: lerp(.9, .15, thick) * 8, uDt: dt }); pass('div', T.dv, { uV: T.vel });
   for (let i = 0; i < (coarse ? 12 : 18); i++) pass('press', T.pr, { uP: T.pr, uD: T.dv }); pass('grad', T.vel, { uP: T.pr, uV: T.vel });
@@ -177,44 +190,84 @@ function flow(dt) { if (st.t > 0) pour(dt);
 }
 
 // ---------------------------------------------------------------- one frame
+// scrolling, turned into the pose of the bottle
+const secs = [$('#inside'), $('#hours')], pageAt = f => { const v = innerHeight, a = secs[0].offsetTop, b = secs[1].offsetTop; return { ent: ss(0, .85, f / v), cap: ss(.30, .85, f / v), p: clamp((f - a) / Math.max(1, b - a - v), 0, 1), back: ss(b - v * .85, b - v * .05, f) }; };
+function follow(dt) {
+  const was = story.y; story.y = calm || dt > .2 ? scrollY : damp(story.y, scrollY, 8, dt); if (Math.abs(story.y - scrollY) < .3) story.y = scrollY; if (Math.abs(was - story.y) > .2) busy = performance.now();
+  const g = pageAt(story.y), u = 1 - ss(.0, .78, g.back), up0 = story.up, l0 = story.lift; Object.assign(story, { ent: g.ent, cap: g.cap, back: g.back, up: ss(.04, .22, g.p) * u, lift: ss(.27, .45, g.p) * u, peel: ss(.50, .66, g.p) * u, plant: ss(.70, .84, g.p) * u });
+  if (up0 > .03 && story.up <= .03 || !st.bottled && story.cap >= .97 && story.capWas < .97) { A.clack(); navigator.vibrate?.(10); } if (up0 < .03 && story.up >= .03) A.lift(); if (l0 < .03 && story.lift >= .03 || l0 > .5 && story.lift <= .5) A.slide(); story.capWas = story.cap;
+  const n = story.y < innerHeight * .8 ? -1 : g.back > .35 ? 4 : g.p < .25 ? 0 : g.p < .48 ? 1 : g.p < .68 ? 2 : 3; if (n !== story.step) { story.step = n; document.querySelectorAll('.part').forEach((e, i) => e.classList.toggle('on', i === n)); $('#clock').classList.toggle('on', n === 4); document.querySelectorAll('nav a').forEach((e, i) => (i === (n < 0 ? 0 : n < 4 ? 1 : 2) ? e.setAttribute('aria-current', 'true') : e.removeAttribute('aria-current'))); if (n >= 0 && !st.bottled && gl && T.label) drawLabel(); if (n >= 0) loadPlants(); }
+  const away = scrollY > innerHeight * .35; if (away !== st.away) { st.away = away; root.classList.toggle('away', away); if (away) { release(); if (fog.level > 0) fog.clear = true; } }
+  story.s.step(dt); story.h = hoursAt(clamp(story.s.x, 0, 100));
+}
+// ---- raw materials
+const KIND = { peel: 0, cardamom: 0, leaf: 1, moss: 0, cedar: 0, amber: 2 }, TIER = { peel: 0, cardamom: 0, leaf: 1, moss: 1, cedar: 2, amber: 2 };
+// name, angle round the bottle, height, reach across, size, spin
+const ORBIT = [['peel', .35, 1.25, 1.02, .36, .31], ['leaf', 1.80, .15, 1.0, .40, -.22], ['cedar', 2.5, 1.95, 1.0, .33, .26], ['cardamom', 3.7, .55, 1.08, .25, -.35], ['amber', 4.75, 1.5, .95, .24, .28], ['moss', 5.6, -.55, 1.02, .30, .2], ['leaf', 3.3, 2.35, .95, .30, .27], ['peel', 5.15, .35, 1.1, .27, -.3], ['cedar', -.3, -.45, 1.05, .27, -.24], ['amber', 2.3, .9, 1.12, .17, .33], ['cardamom', 6.0, 2.1, 1.02, .19, .3], ['moss', 2.85, -.15, 1.1, .20, -.2]];
+let plants = null;
+function loadPlants() { if (plants || !gl) return; plants = []; fetch('assets/plants.bin.gz').then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(async b => { const h = new Uint8Array(b, 0, 2); if (h[0] === 31 && h[1] === 139) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); T.plantBuf = b; upPlants(); busy = performance.now(); }).catch(e => { plants = null; console.warn('raw materials did not load', e); }); }
+function upPlants() {
+  T.vao = {}; for (const k in PL) { const o = PL[k], v = T.vao[k] = gl.createVertexArray(); gl.bindVertexArray(v); buf(new Uint8Array(T.plantBuf, o.v, o.nv * 16), new Uint16Array(T.plantBuf, o.i, o.ni)); [[0, 4, gl.SHORT, 0], [1, 4, gl.BYTE, 8], [2, 4, gl.UNSIGNED_BYTE, 12]].forEach(([l, n, t, f]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, t, true, 16, f); }); } gl.bindVertexArray(null);
+  const t = coarse ? 320 : 448; T.atlas = target(t * 4, t * 3, { mip: true, depth: true }); plants = ORBIT;
+}
+const mul3 = (a, b) => { const r = []; for (let c = 0; c < 3; c++) for (let w = 0; w < 3; w++) r.push(a[w] * b[c * 3] + a[3 + w] * b[c * 3 + 1] + a[6 + w] * b[c * 3 + 2]); return r; };
+const rx = a => [1, 0, 0, 0, Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a)], ry = a => [Math.cos(a), 0, -Math.sin(a), 0, 1, 0, Math.sin(a), 0, Math.cos(a)], rz3 = a => [Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 1];
+function placePlants() { // who is on show, and where
+  if (!plants?.length || story.plant < .004) return []; const w = percents(st.dials), t = calm ? 0 : st.t, wide = view.wide, hx = view.fov[0] * view.con.D;
+  return plants.map(([name, a, y, r, size, sp], i) => { const p = w[TIER[name]]; if (!p) return null; const on = ss(i * .035, .55 + i * .035, story.plant) * (.62 + .38 * Math.min(1, p / 45)), th = a + Math.sin(t * .13 + i * 2.1) * .2 + story.plant * .5, z = Math.sin(th) * 1.5, X = Math.cos(th) * Math.min(1.55, hx * .75) * r + (Math.cos(th) > 0 ? .10 : -.10);
+    return on < .01 ? null : { name, i, on, z, at: [X, y + Math.sin(t * .5 + i * 2) * .05, z], size: size * (wide ? 1.32 : 1.18) * (.55 + .45 * on), rot: mul3(mul3(rz3(.4 * Math.sin(i * 3)), rx(.5 * Math.cos(i * 5))), ry(i * 1.7 + t * sp + story.plant * 1.4 * Math.sign(sp))), blur: Math.min(.05, Math.max(0, Math.abs(z - .15) - .35) * .034) }; }).filter(Boolean).sort((a, b) => a.z - b.z);
+}
+function drawAtlas(list, com) { const o = T.atlas, w = o.w / 4, h = o.h / 3; gl.bindFramebuffer(gl.FRAMEBUFFER, o.fb); gl.viewport(0, 0, o.w, o.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+  for (const p of list) { gl.viewport(p.i % 4 * w, Math.floor(p.i / 4) * h, w, h); use(P.plant, { ...com, uRot: p.rot, uKind: KIND[p.name] }); gl.bindVertexArray(T.vao[p.name]); gl.drawElements(gl.TRIANGLES, PL[p.name].ni, gl.UNSIGNED_SHORT, 0); } gl.disable(gl.DEPTH_TEST); gl.bindTexture(gl.TEXTURE_2D, o.tex); gl.generateMipmap(gl.TEXTURE_2D); }
+function cards(list, dst) { if (!list.length) return; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, W, H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(vaoQ); for (const p of list) { use(P.card, { uVP: view.VP, uCam: view.cam, uAt: p.at, uSize: p.size, uTile: [p.i % 4 / 4, Math.floor(p.i / 4) / 3, 1 / 4, 1 / 3], uAtlas: T.atlas, uBlur: p.blur / 4, uFade: ss(0, .35, p.on) }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } gl.disable(gl.BLEND); }
+
 let frame = 0, drips = [], wipes = [], last = 0, busy = 0;
-const wall = [0, 0, 0], ink = [.0056, .0091, .0203]; let R = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const wall = [0, 0, 0], ink = [.0056, .0091, .0203], key = [1, 1, 1], glow = [0, 0, 0], sun = [...S.LIGHT]; let R = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 function update(dt) {
-  st.t += dt; const m = mood(st.dials), l = layers(st.dials); m.forEach((v, i) => { mixS[i].to = v; mixS[i].step(dt); }); for (const k in lay) { lay[k].to = l[k]; lay[k].step(dt); }
+  st.t += dt; follow(dt); let D_ = st.dials; if (story.back > .02 && D_.some(Boolean)) { const w = wear(st.dials, story.h), sum = st.dials[0] + st.dials[1] + st.dials[2]; D_ = st.dials.map((v, i) => lerp(v, w[i] * sum, story.back)); }
+  const all = D_[0] + D_[1] + D_[2], m = mood(all ? D_.map(v => v / all * (st.dials[0] + st.dials[1] + st.dials[2])) : D_), l = layers(D_); story.lead = story.back > .5 ? leader(D_, story.lead ?? st.lead) : st.lead; m.forEach((v, i) => { mixS[i].to = v; mixS[i].step(dt); }); for (const k in lay) { lay[k].to = l[k]; lay[k].step(dt); }
   ang.forEach(s => s.step(dt)); press.step(dt); cap.to = st.bottled ? 1 : 0; const cp = cap.x; cap.step(dt); if (cp < .985 && cap.x >= .985 && st.bottled && !st.clacked) { st.clacked = true; A.clack(); navigator.vibrate?.(14); slz.v += 1.2; } lab.to = st.bottled && cap.x > .9 ? 1 : 0; lab.step(dt);
   // bottle: drifts, or follows the hand and carries on when let go
-  if (!yaw.hold) { const drift = calm ? 0 : (st.bottled ? (0 - yaw.x) * .9 : Math.sin(st.t * .23) * .16); yaw.v = damp(yaw.v, drift, st.bottled ? 1.8 : .9, dt); if (calm && st.bottled) yaw.x = 0; }
+  if (!yaw.hold) { const face = st.bottled || story.peel > .05; const drift = calm ? 0 : (face ? (0 - yaw.x) * .9 : Math.sin(st.t * .23) * .16); yaw.v = damp(yaw.v, drift, face ? 1.8 : .9, dt); if (calm && face) yaw.x = 0; }
   const pv = yaw.v; yaw.x += yaw.v * dt; pitch.to = 0; pitch.step(dt); roll.step(dt); roll.to = 0;
-  if (st.bottled && !yaw.hold) yaw.x = Math.atan2(Math.sin(yaw.x), Math.cos(yaw.x));
+  if ((st.bottled || story.ent > .5) && !yaw.hold) yaw.x = Math.atan2(Math.sin(yaw.x), Math.cos(yaw.x));
   const visc = 2.4 + 9 * mixS[2].x; slx.c = slz.c = visc; slx.to = -tilt[0]; slz.to = -tilt[1]; if (!calm) { slx.v += (yaw.v - (st.pv || 0)) * .55 + roll.v * dt * 6; slz.v += pitch.v * dt * 6; } st.pv = pv; slx.step(dt); slz.step(dt); slx.x = clamp(slx.x, -.55, .55); slz.x = clamp(slz.x, -.5, .5);
   const sp = Math.hypot(slx.v, slz.v); rip = damp(rip, calm ? 0 : clamp(sp * .10, 0, .16), 3, dt); stir = damp(stir, clamp(sp * .10, 0, .5), calm ? 9 : .55, dt);
   // word: out, swap, in
-  if (wordShown !== st.lead) { wordOn = damp(wordOn, 0, 11, dt); if (wordOn < .04) { wordShown = st.lead; } } else wordOn = damp(wordOn, st.dials.some(Boolean) ? 1 : 0, 4.5, dt);
+  if (wordShown !== story.lead) { wordOn = damp(wordOn, 0, 11, dt); if (wordOn < .04) { wordShown = story.lead; } } else wordOn = damp(wordOn, st.dials.some(Boolean) ? 1 : 0, 4.5, dt);
   if (holding) charge = Math.min(1, charge + dt / .9);
   const o = ss(0, .92, mixS[2].x); wall[0] = lerp(.955, .245, o); wall[1] = lerp(.957, .262, o); wall[2] = lerp(.960, .292, o);
+  const k1 = ss(0, 1.5, story.h), k2 = ss(1.9, 8, story.h), three = (a, b, c) => a.map((v, i) => lerp(lerp(v, b[i], k1), c[i], k2)), day = three([.955, .957, .960], [.80, .60, .37], [.034, .021, .014]);
+  day.forEach((v, i) => { wall[i] = lerp(wall[i], v, story.back); }); story.flick = calm ? 1 : 1 + k2 * .09 * (Math.sin(st.t * 7.3) * .5 + Math.sin(st.t * 12.7 + 1) * .3 + Math.sin(st.t * 3.1));
+  key.splice(0, 3, ...three([1.25, 1.24, 1.2], [1.5, .98, .52], [1.05, .47, .15]).map(v => lerp(1, v * story.flick, story.back))); glow.splice(0, 3, ...three([0, 0, 0], [.14, .085, .03], [.40, .150, .036]).map(v => v * story.flick * story.back));
+  const el_ = lerp(lerp(1.24, .78, k1), .62, k2), az = lerp(lerp(-.45, .15, k1), .88, k2), sun_ = [Math.sin(az) * Math.cos(el_), -Math.sin(el_), Math.cos(az) * Math.cos(el_)]; sun.splice(0, 3, ...S.LIGHT.map((v, i) => lerp(v, sun_[i], story.back)));
+  ink.splice(0, 3, ...[.0056, .0091, .0203].map((v, i) => lerp(v, [.30, .135, .045][i], story.back * ss(.42, .16, wall[0]))));
+  const night = wall[0] * .21 + wall[1] * .72 + wall[2] * .07 < .175; if (night !== st.night) { st.night = night; root.classList.toggle('night', night); }
   const mx = mixS[2].x > .34; if (mx !== st.dusk) { st.dusk = mx; root.classList.toggle('dusk', mx); }
 }
 function draw(dt) {
+  camera();
   const cy = Math.cos(yaw.x), sy = Math.sin(yaw.x), cr = Math.cos(roll.x), sr = Math.sin(roll.x), cp = Math.cos(pitch.x), sp = Math.sin(pitch.x);
   const mul = (a, b) => { const r = []; for (let c = 0; c < 3; c++) for (let w = 0; w < 3; w++) r.push(a[w] * b[c * 3] + a[3 + w] * b[c * 3 + 1] + a[6 + w] * b[c * 3 + 2]); return r; };
   R = mul(mul([cr, sr, 0, -sr, cr, 0, 0, 0, 1], [1, 0, 0, 0, cp, sp, 0, -sp, cp]), [cy, 0, -sy, 0, 1, 0, sy, 0, cy]);
-  const C = [0, calm ? 0 : Math.sin(st.t * .8) * .022, 0], nl = [-slx.x, 1, -slz.x], q = Math.hypot(...nl), nw = nl.map(v => v / q), NL = [0, 1, 2].map(i => R[i * 3] * nw[0] + R[i * 3 + 1] * nw[1] + R[i * 3 + 2] * nw[2]);
+  const C = [0, view.cy + (calm ? 0 : Math.sin(st.t * .8) * .022), 0], nl = [-slx.x, 1, -slz.x], q = Math.hypot(...nl), nw = nl.map(v => v / q), NL = [0, 1, 2].map(i => R[i * 3] * nw[0] + R[i * 3 + 1] * nw[1] + R[i * 3 + 2] * nw[2]);
   const mix = mixS.map(s => clamp(s.x, 0, 1.05)), CR = [S.CAU.x0, S.CAU.x1, S.CAU.z0, S.CAU.z1];
-  const com = { uWall: wall, uMix: mix, uT: st.t % 1000, uC: C, uR: R, uNL: NL, uH: -.5 + Math.max(0, lay.fill.x) * .80, uFrac: [clamp(lay.oud.x, 0, 1) - (lay.oud.to ? 0 : .1), clamp(lay.fig.x, 0, 1) + (st.dials[0] ? 0 : .3), stir], uRip: rip, uL: S.LIGHT, uCR: CR, uDial: view.dials.flat(), uDR: view.dr, uInk: ink, uCam: view.cam, uEye: view.eye, uFov: view.fov, uVP: view.VP };
+  const com = { uWall: wall, uMix: mix, uT: st.t % 1000, uC: C, uR: R, uNL: NL, uH: -.5 + Math.max(0, lay.fill.x) * .80, uFrac: [clamp(lay.oud.x, 0, 1) - (lay.oud.to ? 0 : .1), clamp(lay.fig.x, 0, 1) + (st.dials[0] ? 0 : .3), stir], uRip: rip, uL: sun, uKey: key, uGlow: glow, uShift: view.shift, uLift: story.lift * 1.12, uDyeK: 1 - .6 * story.ent, uDialOn: 1 - ss(.1, .5, story.ent), uCR: CR, uDial: view.dials.flat(), uDR: view.dr, uInk: ink, uCam: view.cam, uEye: view.eye, uFov: view.fov, uVP: view.VP };
   // moving glass, moving light
   if (frame % (coarse ? 2 : 1) === 0 || dt === 0) { to(T.sha); use(P.shadow, com); quad(); to(T.cau); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.colorMask(true, true, true, false); use(P.caustic, com); gl.bindVertexArray(vaoG); gl.drawElements(gl.TRIANGLES, nG, gl.UNSIGNED_INT, 0); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true); }
   if (!calm && dt > 0) flow(Math.min(dt, .033));
   pass('heat', T.heat, { uS: T.heat, uK: Math.exp(-dt * .55) });
   // lettering
-  const wt = clamp(340 - 270 * mix[0] + 640 * mix[2] + 60 * mix[1], 100, 900), key = wordShown + ':' + Math.round(wt / 6); if (key !== typeKey) { typeKey = key; drawWord(wordShown, wt); }
+  const wt = clamp(340 - 270 * mix[0] + 640 * mix[2] + 60 * mix[1], 100, 900), wk = wordShown + ':' + Math.round(wt / 6); if (wk !== typeKey) { typeKey = wk; drawWord(wordShown, wt); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, T.back.ms); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT); gl.depthMask(false);
-  use(P.back, { ...com, uRes: [W, H], uGlassUV: view.bottle, uCau: T.cau, uSha: T.sha, uType: T.type, uDye: T.dye, uHeat: T.heat, uClear: calm ? 1 : 0, uAng: ang.map(a => a.x), uTypeOn: wordOn * (1 - .88 * ss(.1, .8, fog.level) * ss(.2, 1.2, fog.t)), uTR: placeWord() }); quad(); gl.depthMask(true);
+  use(P.back, { ...com, uRes: [W, H], uGlassUV: view.bottle, uCau: T.cau, uSha: T.sha, uType: T.type, uDye: T.dye, uHeat: T.heat, uClear: calm ? 1 : 0, uAng: ang.map(a => a.x), uTypeOn: wordOn * (1 - ss(.05, .55, story.ent) * (1 - ss(.45, 1, story.back) * lerp(1, .75, ss(1.9, 8, story.h)))) * (1 - .88 * ss(.1, .8, fog.level) * ss(.2, 1.2, fog.t)), uTR: placeWord() }); quad(); gl.depthMask(true);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.bindVertexArray(vaoD);
-  view.dials.forEach((p, i) => { use(P.dial, { ...com, uPos: p, uRot: (ang[i].x - 5) * .47124, uCau: T.cau, uAcc: [1, 1, 1], uHot: grab === i ? 1 : 0 }); gl.drawElements(gl.TRIANGLES, nD, gl.UNSIGNED_INT, 0); }); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  if (story.ent < .97) view.dials.forEach((p, i) => { use(P.dial, { ...com, uPos: p, uRot: (ang[i].x - 5) * .47124, uCau: T.cau, uAcc: [1, 1, 1], uHot: grab === i ? 1 : 0 }); gl.drawElements(gl.TRIANGLES, nD, gl.UNSIGNED_INT, 0); }); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.back.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.back.fb); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  const show = placePlants(); if (show.length) { drawAtlas(show, com); cards(show.filter(p => p.z < 0), T.back); }
   gl.bindTexture(gl.TEXTURE_2D, T.back.tex); gl.generateMipmap(gl.TEXTURE_2D);
-  const jt = calm && dt > 0 ? [0, 0] : [((frame * .7549) % 1 - .5) / W, ((frame * .5698) % 1 - .5) / H]; to(T.raw); use(P.bottle, { ...com, uJit: jt, uBack: T.back, uLabel: T.label, uPress: press.x, uCap: cap.x, uLab: lab.x }); quad();
-  pass('steady', T.scene, { uNow: T.raw, uWas: T.scene, uK: T.fresh ? 1 : clamp(.16 + Math.abs(yaw.v) * .35, 0, .6) }); T.fresh = 0;
+  const jt = calm && dt > 0 ? [0, 0] : [((frame * .7549) % 1 - .5) / W, ((frame * .5698) % 1 - .5) / H]; to(T.raw); use(P.bottle, { ...com, uJit: jt, uBack: T.back, uLabel: T.label, uPress: press.x, uCap: Math.max(cap.x, story.cap), uLab: Math.max(lab.x, ss(.2, 1, story.cap)), uUp: story.up * .44, uPeel: story.peel }); quad(); cards(show.filter(p => p.z >= 0), T.raw);
+  pass('steady', T.scene, { uNow: T.raw, uWas: T.scene, uK: T.fresh ? 1 : clamp(.16 + Math.abs(yaw.v) * .35 + Math.abs(story.y - scrollY) * .004, 0, .6) }); T.fresh = 0;
   // condensation
   const foggy = fog.level > .002; if (foggy) {
     const w = wipes.shift(); pass('fog', T.fog, { uS: T.fog, uFrom: [...fog.from, fog.front, fog.amt], uSeg: w?.slice(0, 4) || [0, 0, 0, 0], uRad: w ? w[4] : 0, uDry: fog.dry * dt });
@@ -233,7 +286,7 @@ function mist(dt) {
 }
 
 // ---------------------------------------------------------------- hands
-const uvOf = e => [e.clientX / innerWidth, 1 - e.clientY / innerHeight]; let ptr = null, grab = -1;
+const uvOf = e => [e.clientX / innerWidth, 1 - e.clientY / VH()]; let ptr = null, grab = -1;
 function touch(e) {
   busy = performance.now(); if (!gl || !T.vel) return; const [x, y] = uvOf(e), t = e.timeStamp || performance.now(); if (!ptr || e.pointerType !== 'mouse' && e.type === 'pointerdown') { ptr = { x, y, t }; }
   const dx = (x - ptr.x) * asp, dy = y - ptr.y, d = Math.max(.004, (t - ptr.t) / 1000), v = Math.min(6, Math.hypot(dx, dy) / d); if (Math.hypot(dx, dy) < .0008 && e.type === 'pointermove') return;
@@ -290,11 +343,20 @@ near.addEventListener('click', () => { const s = closest(st.dials); if (st.bottl
 if (matchMedia('(hover: hover)').matches) for (const b of [go]) { const x = new Spring(0, 170, 13), y = new Spring(0, 170, 13); let run = false; const f = () => { x.step(1 / 60); y.step(1 / 60); b.style.translate = `${x.x}px ${y.x}px`; if (x.still && y.still) run = false; else requestAnimationFrame(f); }; // leans towards the cursor
   addEventListener('pointermove', e => { if (calm) return; const r = b.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2 + x.x, dy = e.clientY - r.top - r.height / 2 + y.x, n = Math.hypot(dx, dy) < 150; x.to = n ? dx * .16 : 0; y.to = n ? dy * .22 : 0; if (!run && !(x.still && y.still)) { run = true; requestAnimationFrame(f); } }, { passive: true }); }
 
+const RAW = [['bergamot peel', 'cracked cardamom'], ['fig leaf', 'damp moss'], ['charred cedar', 'raw amber']];
+const raw = p => { const l = RAW.filter((_, i) => p[i]).flat(); return l.length ? (s => s[0].toUpperCase() + s.slice(1))(l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l.at(-1) : l[0]) + '. Turn a dial to nothing and its two leave.' : 'Pour a blend first and its raw materials appear here.'; };
+const hr = $('#hr'), PH = ['First blast', 'The heart', 'Skin scent'], PT = ['High noon. Everything at once, and very bright.', 'Golden hour. The top has gone and the middle opens up.', 'Candlelight. Only the wearer can still smell it.'];
+function left() { const s = +hr.value, h = hoursAt(s), w = wear(st.dials, h), top = Math.max(...wear(st.dials, 0), .001), i = s < 22 ? 0 : s < 72 ? 1 : 2, t = clock(h); $('#time').textContent = t; $('#phase').textContent = PH[i]; $('#ptext').textContent = PT[i]; hr.setAttribute('aria-valuetext', `${t}, ${PH[i]}`); hr.style.setProperty('--v', s / 100); document.querySelectorAll('#left i').forEach((e, k) => { e.style.transform = `scaleX(${w[k] / top})`; }); document.querySelectorAll('#left b').forEach((e, k) => { const v = wear(st.dials, 0)[k]; e.textContent = v ? Math.round(w[k] / v * 100) + '%' : 'none'; }); document.querySelectorAll('#stops button').forEach((e, k) => e.setAttribute('aria-pressed', String(Math.abs(+e.dataset.s - s) < 2))); story.s.to = s; busy = performance.now(); return t; }
+let lastT = ''; hr.addEventListener('input', () => { const t = left(); if (t !== lastT && +t.slice(-2) % 15 === 0) { A.tick(2, true); navigator.vibrate?.(4); } lastT = t; });
+document.querySelectorAll('#stops button').forEach(b => b.addEventListener('click', () => { hr.value = b.dataset.s; left(); A.tick(1, true); }));
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); const t = b.dataset.go, y = t === 'top' ? 0 : t === 'inside' ? secs[0].offsetTop + 2 : secs[1].offsetTop; scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' }); }));
+
 let sayT; const say = s => { clearTimeout(sayT); sayT = setTimeout(() => { $('#live').textContent = s; }, 250); };
 function words() {
   root.classList.toggle('bottled', st.bottled);
   const p = percents(st.dials), any = st.dials.some(Boolean); document.querySelectorAll('.dial').forEach((el, i) => { el.querySelector('output').textContent = p[i] + '%'; const s = el.querySelector('[role=slider]'); s.setAttribute('aria-valuenow', st.dials[i]); s.style.setProperty('--a', (st.dials[i] - 5) * 27 + 'deg'); s.setAttribute('aria-valuetext', `${st.dials[i]} of ${MAX}, ${p[i]} percent of the blend`); });
   go.textContent = st.bottled ? 'Open it again' : 'Bottle this blend'; go.disabled = !any; near.disabled = !any; const s = st.sig && st.sig.dials.every((v, i) => v === st.dials[i]) ? st.sig : null; if (!s && st.sig && !words.w) st.sig = null;
+  document.querySelectorAll('[data-dials]').forEach(e => { e.textContent = st.dials.join('·'); }); $('#raw').textContent = raw(p); left();
   $('#sig').textContent = !any ? 'Turn a dial to start pouring.' : s ? `${s.name}. ${s.line}` : st.bottled ? 'Your blend is capped and labelled.' : ''; near.hidden = !!s; $('h1 span').textContent = any ? `, ${NOTES[st.lead].name} leading` : '';
   const f = $('#flask'); const m = p; f.style.background = `linear-gradient(0deg,#5a2c10 0 ${m[2]}%,#6fae3c ${m[2]}% ${m[2] + m[1]}%,#f2e04a ${m[2] + m[1]}% 100%)`; $('#flatword').textContent = any ? NOTES[st.lead].word : '';
 }
@@ -305,20 +367,20 @@ const snd = $('#sound'); snd.addEventListener('click', async () => { const was =
 const perf = Q.has('perf') && document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'perf' })); let acc = [], hold = Q.has('hold'), coolQ = 0, slow = 0;
 function tickLoop(now) {
   requestAnimationFrame(tickLoop); if (hold || !ready || document.hidden) { last = now; return; }
-  const idle = now - busy > 12000 && fog.level <= 0 && !st.bottled; if (now - last < (+Q.get('gap') || (idle ? 30 : 7))) return; // at rest it only needs half the frames
+  const idle = now - busy > 12000 && fog.level <= 0 && !st.bottled; if (now - last < (+Q.get('gap') || (idle && !story.plant ? 30 : 7))) return; // at rest it only needs half the frames
   const real = now - last; last = now; const dt = Math.min(real / 1000, .05); mist(dt); update(dt); draw(dt);
   if (!idle && real < 250) { acc.push(real); if (acc.length >= 50) { const a = acc.reduce((p, c) => p + c) / acc.length, w = Math.max(...acc); acc = []; if (perf) { const e = gl.getExtension('WEBGL_debug_renderer_info'); perf.textContent = `${(1000 / a).toFixed(0)} fps, slowest ${w.toFixed(0)} ms, quality ${qual.toFixed(2)}, ${W}x${H}\n${e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''}`; }
     if (Q.has('q')) return; if (a > 21 && qual > .45) { slow++; if (a > 30 || slow > 1) { qual = Math.max(.45, qual * (a > 34 ? .72 : .85)); coolQ = now + 120000; slow = 0; resize(); } } else { slow = 0; if (a < 17.2 && qual < 1 && now > coolQ) { qual = Math.min(1, qual * 1.12); coolQ = now + 40000; resize(); } } } }
 }
 document.addEventListener('visibilitychange', () => { A.pause(document.hidden); last = performance.now(); if (document.hidden) release(); acc = []; });
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { layout(); if (gl && hold) draw(0); }, 120); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (view.key === innerWidth + 'x' + VH()) return; layout(); if (gl && hold) draw(0); }, 120); });
 cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ready = false; }); cv.addEventListener('webglcontextrestored', () => { W = H = 0; boot(); });
 addEventListener('pageshow', e => { if (e.persisted && gl?.isContextLost()) location.reload(); });
 async function boot() {
   words(); await Promise.race([Promise.allSettled([document.fonts.load('40px LabSerif'), document.fonts.load('500 20px Hanken')]), new Promise(r => setTimeout(r, 2500))]);
-  if (!gl || !okFloat) { layout(); root.classList.add('ready'); return; }
-  try { initGL(); drawWord(st.lead, 200); layout(); drawLabel(); update(0); draw(0); ready = true; busy = last = performance.now(); root.classList.add('ready'); }
+  if (!gl || !okFloat) { layout(); root.classList.add('ready'); const f = () => { follow(.3); }; addEventListener('scroll', f, { passive: true }); f(); return; }
+  try { initGL(); if (T0buf) { T.plantBuf = T0buf; upPlants(); } drawWord(st.lead, 200); layout(); drawLabel(); update(0); draw(0); ready = true; busy = last = performance.now(); root.classList.add('ready'); }
   catch (e) { console.error(e); root.classList.add('flat', 'ready'); }
 }
-window.__lab = { st, fog, run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { mist(dt); update(dt); draw(dt); } gl.finish(); }, step(s, n = Math.ceil(s * 30)) { for (let i = 0; i < n; i++) { mist(s / n); update(s / n); if (gl) { flow(s / n); pass('heat', T.heat, { uS: T.heat, uK: Math.exp(-s / n * .55) }); } if (fog.t < 60) { while (wipes.length) { const v = wipes.shift(); pass('fog', T.fog, { uS: T.fog, uFrom: [0, 0, 0, 0], uSeg: v.slice(0, 4), uRad: v[4], uDry: 0 }); } pass('fog', T.fog, { uS: T.fog, uFrom: [...fog.from, fog.front, fog.amt], uSeg: [0, 0, 0, 0], uRad: 0, uDry: fog.dry * s / n }); } } }, draw() { for (let i = 0; i < 7; i++) draw(0); gl.finish(); }, setDial, spray, yaw, slx, press, cap, wipe(a) { for (let i = 1; i < a.length; i++) { wipes.push([...a[i - 1], ...a[i], .05]); } } };
+window.__lab = { st, fog, story, loadPlants, plantsReady: () => !!plants?.length, view, to(y) { scrollTo({ top: y, behavior: 'instant' }); story.y = scrollY; }, at(p) { const a = secs[0].offsetTop, b = secs[1].offsetTop; this.to(a + p * (b - a - innerHeight)); }, run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { mist(dt); update(dt); draw(dt); } gl.finish(); }, step(s, n = Math.ceil(s * 30)) { for (let i = 0; i < n; i++) { mist(s / n); update(s / n); if (gl) { flow(s / n); pass('heat', T.heat, { uS: T.heat, uK: Math.exp(-s / n * .55) }); } if (fog.t < 60) { while (wipes.length) { const v = wipes.shift(); pass('fog', T.fog, { uS: T.fog, uFrom: [0, 0, 0, 0], uSeg: v.slice(0, 4), uRad: v[4], uDry: 0 }); } pass('fog', T.fog, { uS: T.fog, uFrom: [...fog.from, fog.front, fog.amt], uSeg: [0, 0, 0, 0], uRad: 0, uDry: fog.dry * s / n }); } } }, draw() { for (let i = 0; i < 7; i++) draw(0); gl.finish(); }, setDial, spray, yaw, slx, press, cap, wipe(a) { for (let i = 1; i < a.length; i++) { wipes.push([...a[i - 1], ...a[i], .05]); } } };
 boot(); requestAnimationFrame(tickLoop);

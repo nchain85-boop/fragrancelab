@@ -1,7 +1,11 @@
-# Sensory Fragrance Lab (phase 1 prototype)
+# Sensory Fragrance Lab 
 Three dials pour bergamot, fig leaf and oud into a ray-traced glass bottle; hold the nozzle to mist the view, wipe it to read hidden notes.
+Scroll and the bottle comes apart into cap, atomiser, label and raw materials; then a slider runs eight hours of wear from noon to candlelight.
+
 Concept by Tidewright. Brand, scents and blends are invented; nothing is for sale.
 - `npm i && node build.mjs` writes one self-contained file, `index.html` (GitHub Pages serves it)
 - `node --test tests/*.mjs` checks the blend arithmetic; `node tools/flow.mjs phone|wide|calm|flat` drives the page
 - Address options: `?perf` frame rate, `?d=8-3-2` dial start, `?flat` no-3D version, `?calm` reduced motion, `?hold` stop the clock
 - Fonts: Imbue and Hanken Grotesk, SIL Open Font License. No libraries: plain WebGL 2.
+- Raw materials are shaped and shaded in Blender: `cd blender`, run `python bake.py NAME /tmp/pl` for each of peel, cardamom, leaf, moss, cedar, amber (needs `pip install bpy numpy`), then `python pack.py`.
+- The browser tests need `python3 -m http.server 8123` running in this folder.

@@ -1,5 +1,5 @@
 import test from 'node:test'; import a from 'node:assert/strict';
-import { percents, mood, layers, leader, closest, SIGNATURES, clampDial } from '../src/blend.js';
+import { percents, mood, layers, leader, closest, SIGNATURES, clampDial, wear, hoursAt, clock } from '../src/blend.js';
 const all = []; for (let x = 0; x <= 10; x++) for (let y = 0; y <= 10; y++) for (let z = 0; z <= 10; z++) all.push([x, y, z]);
 test('percentages always total 100', () => { for (const d of all) a.equal(percents(d).reduce((p, c) => p + c), d.some(Boolean) ? 100 : 0); });
 test('layers stay in order and the fill never overflows', () => { for (const d of all) { const l = layers(d); a.ok(l.oud <= l.fig && l.fig <= 1 + 1e-9 && l.fill <= 1 && l.fill >= 0); } });
@@ -8,3 +8,5 @@ test('mood is 0..1', () => { for (const d of all) for (const m of mood(d)) a.ok(
 test('ties keep the current leader', () => { a.equal(leader([5, 5, 5], 2), 2); a.equal(leader([5, 6, 5], 2), 1); a.equal(leader([0, 0, 0], 2), 0); });
 test('each signature is its own closest match', () => { for (const s of SIGNATURES) a.equal(closest(s.dials).name, s.name); });
 test('dial values are clamped', () => { a.equal(clampDial(12), 10); a.equal(clampDial(-3), 0); });
+test('a scent only ever fades, and the base outlasts the top', () => { for (const d of all) for (const h of [0, .5, 1.5, 4]) { const a1 = wear(d, h), b1 = wear(d, h + 1); a1.forEach((v, i) => a.ok(b1[i] <= v)); } const w = wear([5, 5, 5], 8); a.ok(w[2] > w[1] && w[1] > w[0]); });
+test('slider stops land on the named times', () => { a.equal(clock(hoursAt(0)), '00:00'); a.equal(clock(hoursAt(40)), '01:30'); a.equal(clock(hoursAt(100)), '08:00'); });

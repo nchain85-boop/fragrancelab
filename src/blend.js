@@ -46,3 +46,11 @@ export function closest(d) {
   return best;
 }
 export const formula = d => { const p = percents(d); return NOTES.map((n, i) => ({ ...n, pct: p[i] })).filter(n => n.pct); };
+
+// How long each tier lasts on skin: hours until it has fallen to about a third.
+export const LASTS = [.7, 5, 12];
+/** What is left of each tier after h hours, as a share of the whole blend at the start. */
+export function wear(d, h) { const sum = d[0] + d[1] + d[2]; return sum ? d.map((v, i) => v / sum * Math.exp(-h / LASTS[i])) : [0, 0, 0]; }
+/** The slider gives the first ninety minutes as much room as they deserve. */
+export const hoursAt = s => s <= 40 ? 1.5 * s / 40 : 1.5 + 6.5 * (s - 40) / 60;
+export const clock = h => { const m = Math.round(h * 60 / 5) * 5; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
