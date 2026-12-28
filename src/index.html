@@ -75,7 +75,7 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 #items li{display:grid;gap:2px;padding:9px 0;border-top:1px solid var(--line)}#items strong{display:block;font-size:17px;font-weight:600}#items div>span{display:block;font-size:14px}
 .qty{display:flex;align-items:center;gap:2px}.qty button{width:44px;font-size:21px}.qty button:first-child{margin-left:-14px}.qty button:disabled{opacity:.35}#items .qty>span{min-width:1.4em;text-align:center;font-size:16px}.qty b{margin-left:auto;font-weight:600}
 .solid{background:var(--ink);color:#fafafa;padding:12px 26px;min-height:50px;border-radius:2px;font-weight:600}.solid:active{scale:.98}
-#cart .solid{width:100%}#cart .link{padding:0;margin-right:22px}#traylink{padding:0 8px}nav a,#traylink{white-space:pre}nav a{grid-auto-flow:column}
+#cart .solid{width:100%}#cart .link{padding:0;margin-right:22px}nav a{white-space:pre}nav a{grid-auto-flow:column}
 #right{display:flex}
 dialog{border:0;padding:26px 24px 20px;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;border-radius:3px;background:#fff;color:#111827;--ink:#111827;--line:rgba(17,24,39,.12);box-shadow:0 30px 70px rgba(10,14,24,.35)}
 dialog::backdrop{background:rgba(17,24,39,.42)}
@@ -86,6 +86,10 @@ dialog label.row{display:flex;align-items:center;gap:10px;min-height:44px}dialog
 #lines{list-style:none;margin:0 0 14px;padding:0}#lines li,#tot{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}#lines b{font-weight:500}#tot{font-weight:600;font-size:18px;margin:0 0 12px}
 dialog .solid{width:100%}dialog .link{padding:0;margin-top:4px}
 @keyframes in{from{transform:translateY(70px);opacity:0}}
+#spray{border:1px solid var(--ink);border-radius:2px;min-height:50px;padding:0 8px;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:scale .16s}#spray.on{scale:.95;background:var(--ink);color:#fafafa}
+#tip{position:absolute;left:0;bottom:calc(var(--r) + 2px);translate:-50% 0;padding:5px 11px;background:var(--ink);color:#fafafa;border-radius:2px;white-space:nowrap;font-size:14px;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
+#tip::after{content:"";position:absolute;left:50%;top:100%;translate:-50% 0;border:5px solid transparent;border-top-color:var(--ink);border-bottom:0}
+.ready.fresh:not(.fogged):not(.away) #tip{opacity:1;visibility:visible}
 #clear{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:var(--ink);color:#fafafa;padding:0 20px;border-radius:2px;white-space:nowrap;visibility:hidden;opacity:0;transition:opacity .4s,visibility .4s}
 .fogged #clear{visibility:visible;opacity:1}
 #perf{position:fixed;left:8px;top:54px;margin:0;font:12px/1.4 monospace;background:#fff;padding:4px 6px;pointer-events:none;max-width:90vw;white-space:pre-wrap}
@@ -97,8 +101,8 @@ dialog .solid{width:100%}dialog .link{padding:0;margin-top:4px}
 #flatnotes{grid-area:2/1;margin:14px 0 0;font:26px/1.1 LabSerif,LabSerifZH,serif}
 .flat .dial [role=slider]{border:1px solid var(--ink);background:#fff}
 .flat .dial [role=slider]::after{content:"";position:absolute;left:calc(50% - 1px);top:8%;width:2px;height:42%;background:linear-gradient(var(--ink) 55%,transparent 0);transform-origin:50% 100%;rotate:var(--a)}
-@media(min-width:760px) and (min-aspect-ratio:1/1){
- nav{display:flex}#traylink{display:none}#sound svg{display:none}#sound span{position:static;width:auto;height:auto;clip-path:none}:lang(zh) #cart h2,:lang(zh) .part h2{font-size:clamp(48px,5.4vw,84px)}
+@media(min-aspect-ratio:1/1){
+ nav{display:flex}#spray{display:none}#sound svg{display:none}#sound span{position:static;width:auto;height:auto;clip-path:none}:lang(zh) #cart h2,:lang(zh) .part h2{font-size:clamp(48px,5.4vw,84px)}
  #cart{left:max(40px,7vw);right:auto;bottom:auto;top:52%;translate:0 -50%;width:min(34vw,380px)}#cart h2{font-size:clamp(64px,7vw,96px)}#items{max-height:min(330px,42vh)}
  .part{left:max(40px,7vw);right:auto;bottom:auto;top:50%;translate:0 -50%;width:min(32vw,380px)}.part h2{font-size:clamp(70px,8vw,112px)}
  #clock{left:50%;right:auto;width:min(700px,86vw);translate:-50% 0;display:grid;grid-template-columns:1fr 1fr;column-gap:40px}#left{align-self:center}#hr,#stops,#clock>.link{grid-column:1/-1}#clock>.link{justify-self:center}
@@ -107,7 +111,39 @@ dialog .solid{width:100%}dialog .link{padding:0;margin-top:4px}
  .dial p{top:calc(var(--low) - 2px)}
  #nozzle span{left:54px}
 }
-@media(max-height:560px){.dial small,#sig{display:none}}
+/* phones held upright: menu and controls by the thumb, and nothing in the way of the glass */
+@media not all and (min-aspect-ratio:1/1){
+ :root{--bar:calc(54px + env(safe-area-inset-bottom))}
+ nav{display:grid;grid-template-columns:repeat(4,1fr);gap:0;position:fixed;inset:auto 0 0;height:var(--bar);padding:0 8px env(safe-area-inset-bottom);border-top:1px solid var(--line);font-size:14px}
+ nav a{display:flex;align-items:center;justify-content:center;min-height:53px;position:relative}nav a[aria-current]{text-decoration:none;font-weight:700}nav a[aria-current]::before{content:"";position:absolute;top:-1px;left:14%;right:14%;height:2px;background:var(--ink)}
+ #act{left:16px;right:16px;bottom:calc(var(--bar) + 12px);grid-template-columns:1fr 1.25fr;gap:0 10px;justify-items:stretch;align-items:center}
+ #sig,#pair{grid-area:1/1/2/3;margin:0;min-height:44px;align-content:center}#sig{line-height:1.25;text-wrap:balance}#sig:not(:empty)~#pair{visibility:hidden}#pair [data-go]{display:none}
+ #spray{grid-area:2/1}#go{grid-area:2/2;padding:0 8px}
+ #nozzle span{display:none}
+ .dial small{font-size:14px}.dial output{transition:transform .18s cubic-bezier(.2,1.3,.35,1)}
+ .dial:has(.on) output{transform:translateY(calc(var(--low)*-1 - var(--r) - 30px)) scale(1.5);width:max-content;margin:-4px auto 0;padding:4px 9px;background:var(--ink);color:#fafafa;border-radius:2px}
+ .fogged .dial,.fogged #act{opacity:0;visibility:hidden}
+ #clear{top:auto;bottom:calc(var(--bar) + 12px);min-height:50px}
+ #inside{height:460vh}
+ .part{bottom:calc(var(--bar) + 18px)}.part p{font-size:16px;text-wrap:pretty}
+ #clock,#cart{left:18px;right:18px;bottom:calc(var(--bar) + 8px)}#clock>.link,#cart .link[data-go]{display:none}
+ #cart .link{margin:0}#items{margin-bottom:8px}
+ dialog{width:100%;max-width:none;margin:auto 0 0;border-radius:12px 12px 0 0;padding:24px 20px calc(16px + env(safe-area-inset-bottom));max-height:calc(100dvh - 40px)}
+ dialog[open]{animation:sheet .38s cubic-bezier(.2,.9,.3,1)}
+}
+@keyframes sheet{from{transform:translateY(60%)}}
+@media(max-height:560px){.dial small{display:none}}
+@media(min-aspect-ratio:1/1) and (max-height:560px){#sig{display:none}}
+/* phones held sideways */
+@media(min-aspect-ratio:1/1) and (max-height:480px){
+ header{padding:4px 8px 4px 16px}nav{gap:18px}h1 small{font-size:12px}#nozzle span{display:none}
+ #act{right:16px;bottom:10px;gap:0}#spray{display:block;order:-1;min-height:46px;padding:0 24px;margin-bottom:8px}#pair [data-go],.bottled #near{display:none}#go{min-height:46px}
+ .dial output{font-size:26px;margin:0}.dial p{line-height:1.15;font-size:14px}
+ .part h2,:lang(zh) .part h2,#cart h2,:lang(zh) #cart h2{font-size:44px;margin-bottom:4px}.part p{font-size:15px}.part,#cart{left:20px;top:calc(50% + 22px);width:min(40vw,340px)}
+ #cart>.link[data-go]{display:none}#items{max-height:36vh}#clock{bottom:4px;column-gap:28px}#clock>.link{display:none}#time{font-size:44px}#hr{height:44px}
+ #clear{top:auto;bottom:12px}.fogged #act{opacity:0;visibility:hidden}
+ dialog{max-height:calc(100dvh - 12px);padding:16px 20px}
+}
 .flat.away #flat{visibility:hidden}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01s!important}}
 </style>
@@ -115,14 +151,14 @@ dialog .solid{width:100%}dialog .link{padding:0;margin-top:4px}
 <body>
 <canvas aria-hidden="true"></canvas>
 <div id="flat" aria-hidden="true"><div id="flatword"></div><div id="flask"></div><p id="flatnotes"></p></div>
-<header><h1>Sensory Fragrance Lab<span></span><small>A concept. Nothing is for sale.</small></h1><nav aria-label="Sections"><a href="#top" data-go="top" aria-current="true">Blend</a><a href="#inside" data-go="inside">Inside</a><a href="#hours" data-go="hours">Eight hours</a><a href="#tray" data-go="tray">Tray<span class="count"></span></a></nav><div id="right"><button id="traylink" class="link" data-go="tray" hidden>Tray<span class="count"></span></button><button id="sound" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="yes" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="no" d="m15.5 9.5 5 5m0-5-5 5"/></svg><span>Sound off</span></button><button id="lang" lang="zh-CN">中文</button></div></header>
+<header><h1>Sensory Fragrance Lab<span></span><small>A concept. Nothing is for sale.</small></h1><nav aria-label="Sections"><a href="#top" data-go="top" aria-current="true">Blend</a><a href="#inside" data-go="inside">Inside</a><a href="#hours" data-go="hours">Eight hours</a><a href="#tray" data-go="tray">Tray<span class="count"></span></a></nav><div id="right"><button id="sound" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="yes" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="no" d="m15.5 9.5 5 5m0-5-5 5"/></svg><span>Sound off</span></button><button id="lang" lang="zh-CN">中文</button></div></header>
 <main>
 <section id="top" aria-label="Blend">
 <div id="nozzle"><button aria-label="Atomiser. Press and hold, then let go to spray"></button><span aria-hidden="true">Hold to spray</span></div>
 <div class="dial"><div role="slider" tabindex="0" aria-label="Top note, Calabrian bergamot" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"></div><p><output>0%</output>Top<small>Bergamot</small></p></div>
-<div class="dial"><div role="slider" tabindex="0" aria-label="Heart note, crushed fig leaf" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"></div><p><output>0%</output>Heart<small>Fig leaf</small></p></div>
+<div class="dial"><div role="slider" tabindex="0" aria-label="Heart note, crushed fig leaf" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"></div><span id="tip" aria-hidden="true">Drag up or down</span><p><output>0%</output>Heart<small>Fig leaf</small></p></div>
 <div class="dial"><div role="slider" tabindex="0" aria-label="Base note, smoked oud" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"></div><p><output>0%</output>Base<small>Smoked oud</small></p></div>
-<div id="act"><p id="sig"></p><button id="go">Bottle this blend</button><div id="pair"><button id="near" class="link">Closest signature</button><button class="link" data-go="inside">See inside the bottle</button></div></div>
+<div id="act"><p id="sig"></p><button id="spray">Hold to spray</button><button id="go">Bottle this blend</button><div id="pair"><button id="near" class="link">Closest signature</button><button class="link" data-go="inside">See inside the bottle</button></div></div>
 <button id="clear">Wipe the glass, or tap to clear it</button>
 </section>
 <section id="inside" aria-label="Inside the bottle">

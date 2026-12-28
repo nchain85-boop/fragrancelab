@@ -2,7 +2,7 @@
 export const ZH = {
   'A concept. Nothing is for sale.': '概念作品，非卖品', 'Sections': '页面导航', 'Blend': '调香', 'Inside': '拆解', 'Eight hours': '八小时', 'Tray': '托盘',
   'Sound off': '声音关', 'Sound on': '声音开', ', {0} leading': '，以{0}为主', ', ': '，',
-  'Atomiser. Press and hold, then let go to spray': '喷头。按住蓄力，松开喷出', 'Hold to spray': '长按喷香',
+  'Atomiser. Press and hold, then let go to spray': '喷头。按住蓄力，松开喷出', 'Hold to spray': '长按喷香', 'Drag up or down': '上下拖动',
   'Top note, Calabrian bergamot': '前调，卡拉布里亚佛手柑', 'Heart note, crushed fig leaf': '中调，揉碎的无花果叶', 'Base note, smoked oud': '后调，烟熏沉香',
   'Top': '前调', 'Heart': '中调', 'Base': '后调', 'Bergamot': '佛手柑', 'Fig leaf': '无花果叶',
   'Calabrian bergamot': '卡拉布里亚佛手柑', 'Crushed fig leaf': '揉碎的无花果叶', 'Smoked oud': '烟熏沉香', 'Zest': '柑橘', 'Fig': '无花果', 'Oud': '沉香',

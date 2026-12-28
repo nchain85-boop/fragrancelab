@@ -1,0 +1,3 @@
+import sys; from PIL import Image  # python tools/strip.py out.png a-0.png a-1.png ...
+i = [Image.open(f).convert('RGB') for f in sys.argv[2:]]; k = -(-len(i) // 2) if len(i) > 7 else len(i); w, h = i[0].size
+o = Image.new('RGB', ((w + 8) * k, (h + 8) * (2 if len(i) > 7 else 1)), 'red'); [o.paste(m, ((n % k) * (w + 8), (n // k) * (h + 8))) for n, m in enumerate(i)]; o.save(sys.argv[1])

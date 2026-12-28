@@ -28,7 +28,7 @@ function speak() { root.lang = zh ? 'zh-CN' : 'en'; fixed.forEach(([put, key, en
 
 // ---------------------------------------------------------------- state
 const st = { dials: [8, 3, 2], lead: 0, bottled: false, t: 0, fogged: false };
-try { const s = JSON.parse(localStorage.getItem('sfl')); if (Array.isArray(s?.dials) && s.dials.length === 3) st.dials = s.dials.map(v => clampDial(+v || 0)); } catch {}
+try { if (!localStorage.getItem('sfl')) root.classList.add('fresh'); const s = JSON.parse(localStorage.getItem('sfl')); if (Array.isArray(s?.dials) && s.dials.length === 3) st.dials = s.dials.map(v => clampDial(+v || 0)); } catch {}
 if (Q.get('d')) st.dials = Q.get('d').split('-').map(v => clampDial(+v || 0)).slice(0, 3);
 st.lead = leader(st.dials);
 let tray = []; try { tray = TR.clean(JSON.parse(localStorage.getItem('sfl-tray'))); } catch {}
@@ -161,7 +161,7 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 function camera() {
   const { con: { hgt: h0, ty: t0, pit: p0, D }, wide } = view, tr = story.tr, pit = lerp(p0, .46, tr), e = story.ent, l = Math.max(story.lift, story.up * .45), bk = story.hrs, k = Math.max(l, story.plant * .8);
   // apart: step back and keep the parts in the upper part of the screen. Hours: come in close again.
-  const small = wide ? 0 : ss(780, 600, VH()); const h1 = wide ? lerp(4.5, 5.5, l) : Math.max(lerp(5.0, 6.7, l), lerp(2.5, 3.05, k) / asp), t1 = lerp(.28, .84, l) - (wide ? .02 : .13) * h1, h2 = wide ? 4.9 : Math.max(5.9, 2.5 / asp) * (1 + .22 * small), t2 = .15 - (wide ? .13 : .17 + .07 * small) * h2;
+  const small = wide ? 0 : ss(780, 600, VH()); const h1 = wide ? lerp(4.5, 5.5, l) : Math.max(lerp(5.1, 7.1, l), lerp(2.5, 3.05, k) / asp), t1 = lerp(.28, .84, l) - (wide ? .02 : .14) * h1, h2 = wide ? 4.9 : Math.max(5.9, 2.5 / asp) * (1 + .22 * small), t2 = .15 - (wide ? .13 : .175 + .07 * small) * h2;
   const h3 = wide ? 4.3 : Math.max(5.9, 2.66 / asp) * (1 + .16 * small), t3 = -.42 - (wide ? .02 : .17 + .05 * small) * h3;
   const hgt = lerp(lerp(lerp(h0, h1, e), h2, bk), h3, tr), ty = lerp(lerp(lerp(t0, t1, e), t2, bk), t3, tr), sx = wide ? lerp(lerp(e * .30, 0, bk), .30, tr) : 0, fy = hgt / 2 / D, s = Math.sin(pit), c = Math.cos(pit);
   const eye = [0, ty + D * s, D * c], X = [1, 0, 0], Z = [0, s, c], Y = cross(Z, X); const f = [fy * asp, fy], n = 1, fr = 30;
@@ -174,12 +174,13 @@ function camera() {
 }
 function layout() {
   const cw = innerWidth, ch = VH(); asp = cw / ch; const wide = asp > 1, D = 9, pit = wide ? .30 : .33;
-  let hgt = Math.max(4.3, 2.72 / asp), ty = wide ? -.42 : -.158 * hgt; const dz = wide ? 1.35 : 1.85, dr_ = wide ? .26 : .235;
+  let hgt = Math.max(4.3, 2.72 / asp), ty = wide ? -.42 : -.158 * hgt; const low_ = wide && ch < 480, dz = wide ? 1.35 : 1.85, top_ = low_ ? 46 : wide ? 62 : 70; let dr_, dx_;
   // short screens: slide the camera, then step back, until the words under the dials have room
-  const act = $('#act').getBoundingClientRect(), room = wide ? 84 : 14 + 76 + ch - act.top, S_ = Math.sin(pit), C_ = Math.cos(pit), at = (y, z) => { const v = (y - ty) * C_ - z * S_, d = D - ((y - ty) * S_ + z * C_); return ch * (.5 - v * D / d / hgt); };
-  for (let i = 0; i < 160; i++) { const over = at(-1.18, dz + dr_) - (ch - room), top = (wide ? 62 : 78) - at(1.32, 0); if (over <= 0 && top <= 0) break; if (over > 0) ty -= Math.min(.05, over / ch * hgt + .003); if (at(1.32, 0) < (wide ? 62 : 78)) hgt *= 1.008; }
-  
-  view.con = { hgt, ty, pit, D }; view.dr = dr_; view.dx = wide ? .92 : .77; view.dz = dz; view.wide = wide; camera();
+  const act = $('#act').getBoundingClientRect(), room = low_ ? 60 : wide ? 84 : 10 + 80 + ch - act.top, S_ = Math.sin(pit), C_ = Math.cos(pit), at = (y, z) => { const v = (y - ty) * C_ - z * S_, d = D - ((y - ty) * S_ + z * C_); return ch * (.5 - v * D / d / hgt); };
+  const dials = () => { const ppu = ch * D / (D - ((-1.05 - ty) * S_ + dz * C_)) / hgt; dr_ = wide ? (low_ ? clamp(34 / ppu, .26, .42) : .26) : clamp(.112 * cw / ppu, .235, .37); dx_ = wide ? (low_ ? dr_ * 3.1 : .92) : .315 * cw / ppu; };
+  for (let i = 0; i < 240; i++) { dials(); const over = at(-1.18, dz + dr_) - (ch - room), top = top_ - at(1.32, 0); if (over <= 0 && top <= 0) break; if (over > 0) ty -= Math.min(.05, over / ch * hgt + .003); if (at(1.32, 0) < top_) hgt *= 1.008; }
+  dials();
+  view.con = { hgt, ty, pit, D }; view.dr = dr_; view.dx = dx_; view.dz = dz; view.wide = wide; camera();
   if (gl && ready !== null) resize();
   // put the page's own controls where the 3D ones are
   const px = p => { const q = proj(p); return [q[0] * cw, (1 - q[1]) * ch]; };
@@ -337,7 +338,7 @@ addEventListener('deviceorientation', e => { if (calm || e.gamma == null) return
 // dials
 function setDial(i, v, quiet) {
   v = clampDial(v); const was = st.dials[i]; if (v === was) return; st.dials[i] = v; if (st.bottled) uncork(); st.lead = leader(st.dials, st.lead); stir = Math.min(1, stir + .22); if (!calm) { slx.v += (i - 1) * .12 + (v > was ? .10 : -.10); } ang[i].to = v;
-  if (!quiet) { A.tick(i, v > was); navigator.vibrate?.(7); } words(); save(); busy = performance.now(); if (T.notes && !st.fogged) st.renote = true;
+  root.classList.remove('fresh'); if (!quiet) { A.tick(i, v > was); navigator.vibrate?.(7); } words(); save(); busy = performance.now(); if (T.notes && !st.fogged) st.renote = true;
 }
 document.querySelectorAll('.dial').forEach((el, i) => {
   const s = el.querySelector('[role=slider]'); let y0, base, acc = 0, moved;
@@ -351,11 +352,13 @@ document.querySelectorAll('.dial').forEach((el, i) => {
 });
 
 // atomiser
-const noz = $('#nozzle button');
-const down = () => { if (holding) return; if (st.bottled) { uncork(); return; } holding = true; charge = .2; press.to = 1; A.press(); noz.classList.add('on'); busy = performance.now(); };
-const release = () => { if (!holding) return; holding = false; press.to = 0; noz.classList.remove('on'); spray(charge); charge = 0; };
-noz.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); noz.setPointerCapture(e.pointerId); down(); }); noz.addEventListener('pointerup', release); noz.addEventListener('pointercancel', release); noz.addEventListener('contextmenu', e => e.preventDefault());
-noz.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); down(); } }); noz.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(); } }); noz.addEventListener('blur', release);
+const noz = $('#nozzle button'), sprays = [noz, $('#spray')];
+const down = () => { if (holding) return; if (st.bottled) { uncork(); return; } holding = true; charge = .2; press.to = 1; A.press(); sprays.forEach(b => b.classList.add('on')); busy = performance.now(); };
+const release = () => { if (!holding) return; holding = false; press.to = 0; sprays.forEach(b => b.classList.remove('on')); spray(charge); charge = 0; };
+for (const b of sprays) {
+b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); b.setPointerCapture(e.pointerId); down(); }); b.addEventListener('pointerup', release); b.addEventListener('pointercancel', release); b.addEventListener('contextmenu', e => e.preventDefault());
+b.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); down(); } }); b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(); } }); b.addEventListener('blur', release);
+}
 function spray(p) {
   A.hiss(p); navigator.vibrate?.(18); st.sprayed = true; root.classList.add('sprayed'); say(L('The glass has misted over. Notes underneath: {0}.', HIDDEN[st.lead].map(s => L(s)).join(L(', ')))); if (!gl || !T.fog) { flatNotes(); return; }
   if (st.renote) { drawNotes(); st.renote = false; } Object.assign(fog, { t: 0, front: 0, power: .62 + .5 * p, level: 1, cells: new Set(), clear: false, from: [...view.nozzle] }); drips = []; slz.v += .7 * p;
@@ -390,7 +393,7 @@ function cart() {
     const b = (s, l, q) => { const e = mk('button', s, { 'aria-label': l }); e.dataset.k = i.id + s; e.disabled = q > TR.MOST; e.addEventListener('click', () => { tray = TR.setQty(tray, i.id, q); saveTray(); A.tick(1, q > i.qty); cart(); }); return e; };
     c.append(b('\u2212', L('One fewer {0}', d.name), i.qty - 1), mk('span', i.qty), b('+', L('One more {0}', d.name), i.qty + 1), mk('b', gbp(d.price * i.qty))); li.append(t, c); return li; }));
   if (was) box.querySelector(`[data-k="${CSS.escape(was)}"]`)?.focus(); $('#place').hidden = here || !any; $('#place').textContent = any ? L('Set {0} on the tray', TR.describe(st.dials, L).name) : L('Set it on the tray'); $('#place').className = n ? 'link' : 'solid'; $('#pay').hidden = !n; $('#pay').textContent = L('Try the checkout, {0}', gbp(TR.subtotal(tray))); $('#empty').textContent = n ? '' : L(any ? 'Nothing on the velvet yet.' : 'Pour a blend first, then set it down here.');
-  document.querySelectorAll('.count').forEach(e => { e.textContent = n ? ` ${n}` : ''; }); $('#traylink').hidden = !n;
+  document.querySelectorAll('.count').forEach(e => { e.textContent = n ? ` ${n}` : ''; });
 }
 $('#place').addEventListener('click', place);
 const dlg = $('#checkout'), how = () => dlg.querySelector('input[name=how]:checked').value;
@@ -403,7 +406,7 @@ let sayT; const say = s => { clearTimeout(sayT); sayT = setTimeout(() => { $('#l
 function words() {
   root.classList.toggle('bottled', st.bottled);
   const p = percents(st.dials), any = st.dials.some(Boolean); document.querySelectorAll('.dial').forEach((el, i) => { el.querySelector('output').textContent = p[i] + '%'; const s = el.querySelector('[role=slider]'); s.setAttribute('aria-valuenow', st.dials[i]); s.style.setProperty('--a', (st.dials[i] - 5) * 27 + 'deg'); s.setAttribute('aria-valuetext', L('{0} of {1}, {2} percent of the blend', st.dials[i], MAX, p[i])); });
-  go.textContent = L(st.bottled ? 'Add it to the tray' : 'Bottle this blend'); go.disabled = !any; near.disabled = !any; const s = st.sig && st.sig.dials.every((v, i) => v === st.dials[i]) ? st.sig : null; if (!s && st.sig && !words.w) st.sig = null;
+  $('#spray').textContent = L(st.bottled ? 'Open it again' : 'Hold to spray'); go.textContent = L(st.bottled ? 'Add it to the tray' : 'Bottle this blend'); go.disabled = !any; near.disabled = !any; const s = st.sig && st.sig.dials.every((v, i) => v === st.dials[i]) ? st.sig : null; if (!s && st.sig && !words.w) st.sig = null;
   cart();
   document.querySelectorAll('[data-dials]').forEach(e => { e.textContent = st.dials.join('·'); }); $('#raw').textContent = raw(p); left();
   $('#sig').textContent = !any ? L('Turn a dial to start pouring.') : s ? L('{0}. {1}', L(s.name), L(s.line)) : st.bottled ? L('Your blend is capped and labelled.') : ''; near.textContent = L(st.bottled ? 'Open it again' : 'Closest signature'); near.hidden = !!s && !st.bottled; $('h1 span').textContent = any ? L(', {0} leading', L(NOTES[st.lead].name)) : '';
