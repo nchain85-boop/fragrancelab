@@ -47,10 +47,10 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 .link{padding:0 10px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 .dial,#nozzle,#act{transition:opacity .25s,visibility .25s}
 .away .dial,.away #nozzle,.away #act,.away #clear{opacity:0;visibility:hidden}
-#top{height:100vh;height:100svh}#inside{height:560vh}#hours{height:150vh}
-.part,#clock{position:fixed;left:24px;right:24px;bottom:max(34px,env(safe-area-inset-bottom));opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .35s,transform .6s cubic-bezier(.2,1.3,.35,1),visibility .35s;pointer-events:none}
-.part.on,#clock.on{opacity:1;visibility:visible;transform:none;transition-delay:.22s}
-.part h2,#time{font:400 clamp(54px,16vw,68px)/.95 LabSerif,Georgia,serif;margin:0 0 8px}
+#top{height:100vh;height:100svh}#inside{height:560vh}#hours{height:210vh}#tray{height:160vh}
+.part,#clock,#cart{position:fixed;left:24px;right:24px;bottom:max(34px,env(safe-area-inset-bottom));opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .35s,transform .6s cubic-bezier(.2,1.3,.35,1),visibility .35s;pointer-events:none}
+.part.on,#clock.on,#cart.on{opacity:1;visibility:visible;transform:none;transition-delay:.22s}
+.part h2,#time,#cart h2{font:400 clamp(54px,16vw,68px)/.95 LabSerif,Georgia,serif;margin:0 0 8px}
 .part p{margin:0;font-size:17px;max-width:21em}
 #clock{pointer-events:auto;bottom:max(16px,env(safe-area-inset-bottom))}
 #head{display:flex;align-items:baseline;gap:10px}#head h2{font:600 17px/1.2 Hanken,sans-serif;margin:0}#time{margin:0;font-variant-numeric:tabular-nums;min-width:1.72em}
@@ -64,6 +64,22 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 #hr::-moz-range-thumb{width:40px;height:40px;border:0;border-radius:50%;background:radial-gradient(circle,#24262b 0 52%,#0d0e11 56%,#7d5a26 60%,#f2d08b 66%,#a5772f 72%);box-shadow:0 5px 9px rgba(0,0,0,.32)}
 #stops{display:grid;grid-template-columns:auto auto auto;justify-content:space-between;font-size:14px}#stops button{padding:0}#stops button[aria-pressed=true]{text-decoration:underline;text-underline-offset:5px}
 #clock .link{padding:0;margin-top:2px}
+#cart{pointer-events:auto;bottom:max(20px,env(safe-area-inset-bottom))}#cart h2{font-size:50px;margin-bottom:4px}
+#empty{margin:0 0 12px}#empty:empty{display:none}
+#items{list-style:none;margin:0 0 12px;padding:0;max-height:min(212px,28vh);overflow:auto;overscroll-behavior:contain}
+#items li{display:grid;gap:2px;padding:9px 0;border-top:1px solid var(--line)}#items strong{display:block;font-size:17px;font-weight:600}#items div>span{display:block;font-size:14px}
+.qty{display:flex;align-items:center;gap:2px}.qty button{width:44px;font-size:21px}.qty button:first-child{margin-left:-14px}.qty button:disabled{opacity:.35}#items .qty>span{min-width:1.4em;text-align:center;font-size:16px}.qty b{margin-left:auto;font-weight:600}
+.solid{background:var(--ink);color:#fafafa;padding:12px 26px;min-height:50px;border-radius:2px;font-weight:600}.solid:active{scale:.98}
+#cart .solid{width:100%}#cart .link{padding:0;margin-right:22px}#traylink{padding:0 8px}nav a,#traylink{white-space:pre}nav a{grid-auto-flow:column}
+#right{display:flex}
+dialog{border:0;padding:26px 24px 20px;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;border-radius:3px;background:#fff;color:#111827;--ink:#111827;--line:rgba(17,24,39,.12);box-shadow:0 30px 70px rgba(10,14,24,.35)}
+dialog::backdrop{background:rgba(17,24,39,.42)}
+dialog h2{font:400 46px/1 LabSerif,Georgia,serif;margin:0 0 8px}dialog h2:focus{outline:0}dialog p{margin:0 0 14px}
+dialog fieldset{border:0;padding:0;margin:0 0 12px}dialog legend,dialog .lab{font-weight:600;padding:0;margin:0 0 2px;display:block}
+dialog label.row{display:flex;align-items:center;gap:10px;min-height:44px}dialog label.row b{margin-left:auto;font-weight:500}dialog input[type=radio]{width:20px;height:20px;accent-color:#111827;margin:0}
+#gift{width:100%;font:inherit;font-size:16px;color:inherit;background:#fff;border:1px solid #6b7280;border-radius:2px;padding:11px 12px;margin:4px 0 16px}
+#lines{list-style:none;margin:0 0 14px;padding:0}#lines li,#tot{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}#lines b{font-weight:500}#tot{font-weight:600;font-size:18px;margin:0 0 12px}
+dialog .solid{width:100%}dialog .link{padding:0;margin-top:4px}
 @keyframes in{from{transform:translateY(70px);opacity:0}}
 #clear{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:var(--ink);color:#fafafa;padding:0 20px;border-radius:2px;white-space:nowrap;visibility:hidden;opacity:0;transition:opacity .4s,visibility .4s}
 .fogged #clear{visibility:visible;opacity:1}
@@ -77,7 +93,8 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 .flat .dial [role=slider]{border:1px solid var(--ink);background:#fff}
 .flat .dial [role=slider]::after{content:"";position:absolute;left:calc(50% - 1px);top:8%;width:2px;height:42%;background:linear-gradient(var(--ink) 55%,transparent 0);transform-origin:50% 100%;rotate:var(--a)}
 @media(min-width:760px) and (min-aspect-ratio:1/1){
- nav{display:flex}
+ nav{display:flex}#traylink{display:none}
+ #cart{left:max(40px,7vw);right:auto;bottom:auto;top:52%;translate:0 -50%;width:min(34vw,380px)}#cart h2{font-size:clamp(64px,7vw,96px)}#items{max-height:min(330px,42vh)}
  .part{left:max(40px,7vw);right:auto;bottom:auto;top:50%;translate:0 -50%;width:min(32vw,380px)}.part h2{font-size:clamp(70px,8vw,112px)}
  #clock{left:50%;right:auto;width:min(700px,86vw);translate:-50% 0;display:grid;grid-template-columns:1fr 1fr;column-gap:40px}#left{align-self:center}#hr,#stops,#clock>.link{grid-column:1/-1}#clock>.link{justify-self:center}
  #act{left:auto;right:28px;bottom:26px;justify-items:end;text-align:right;max-width:270px}#pair{flex-direction:column;align-items:flex-end;gap:0}.link{padding:0}
@@ -93,7 +110,7 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 <body>
 <canvas aria-hidden="true"></canvas>
 <div id="flat" aria-hidden="true"><div id="flatword"></div><div id="flask"></div><p id="flatnotes"></p></div>
-<header><h1>Sensory Fragrance Lab<span></span><small>A concept. Nothing is for sale.</small></h1><nav aria-label="Sections"><a href="#top" data-go="top" aria-current="true">Blend</a><a href="#inside" data-go="inside">Inside</a><a href="#hours" data-go="hours">Eight hours</a></nav><button id="sound" aria-pressed="false">Sound off</button></header>
+<header><h1>Sensory Fragrance Lab<span></span><small>A concept. Nothing is for sale.</small></h1><nav aria-label="Sections"><a href="#top" data-go="top" aria-current="true">Blend</a><a href="#inside" data-go="inside">Inside</a><a href="#hours" data-go="hours">Eight hours</a><a href="#tray" data-go="tray">Tray<span class="count"></span></a></nav><div id="right"><button id="traylink" class="link" data-go="tray" hidden>Tray<span class="count"></span></button><button id="sound" aria-pressed="false">Sound off</button></div></header>
 <main>
 <section id="top" aria-label="Blend">
 <div id="nozzle"><button aria-label="Atomiser. Press and hold, then let go to spray"></button><span aria-hidden="true">Hold to spray</span></div>
@@ -116,6 +133,16 @@ h1 span,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:ins
 <div id="stops"><button data-s="0">First blast</button><button data-s="40">The heart</button><button data-s="100">Skin scent</button></div>
 <button class="link" data-go="top">Back to the dials</button></div>
 </section>
+<section id="tray" aria-label="Your tray">
+<div id="cart"><h2>Your tray</h2><p id="empty"></p><ul id="items"></ul><button id="pay" class="solid">Try the checkout</button><button id="place" class="solid">Set it on the tray</button><button class="link" data-go="top">Pour another</button></div>
+</section>
+<dialog id="checkout" aria-labelledby="chk">
+<form id="order"><h2 id="chk">Checkout</h2><p>This is a pretend checkout. It asks for no name, address or card, and nothing will be sent.</p><ul id="lines"></ul>
+<fieldset><legend>Delivery</legend><label class="row"><input type="radio" name="how" value="standard" checked>Standard, 3 to 5 days<b>Free</b></label><label class="row"><input type="radio" name="how" value="next">Next day<b>£9</b></label></fieldset>
+<label class="lab" for="gift">Words for the gift card</label><input id="gift" maxlength="60" autocomplete="off" placeholder="Leave blank for none">
+<p id="tot"><span>Total</span><span id="sum"></span></p><button class="solid">Place the pretend order</button><button type="button" class="link shut">Back to the tray</button></form>
+<div id="done" hidden><h2 tabindex="-1">That's the whole trip.</h2><p id="thanks"></p><p>Nothing was charged and nothing is on its way. In a real shop, this is where the order would go through.</p><button type="button" class="solid shut">Close</button></div>
+</dialog>
 <p id="live" class="sr" aria-live="polite"></p>
 </main>
 <script>__JS__</script>

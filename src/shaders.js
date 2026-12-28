@@ -178,7 +178,7 @@ export const backFS = head + `in vec2 uv; out vec4 o;
 ${noise}${room}
 uniform mat3 uCam; uniform vec3 uEye; uniform vec2 uFov,uShift; uniform vec2 uRes; uniform vec4 uCR; uniform vec2 uGlassUV;
 uniform sampler2D uCau,uSha,uType,uDye,uHeat; uniform vec3 uDial[3]; uniform float uDR; uniform float uClear; uniform vec3 uInk;
-uniform vec3 uAng; uniform float uTypeOn; uniform vec4 uTR; uniform vec3 uGlow; uniform float uDialOn,uDyeK;
+uniform vec3 uAng; uniform float uTypeOn; uniform vec4 uTR; uniform vec3 uGlow; uniform float uDialOn,uDyeK; uniform vec2 uTray; // where it is, how much of it
 float leaf(vec2 p){ // blurred leaf shadows
   float s=0.; for(int i=0;i<2;i++){ float k=float(i); vec2 q=p*(1.5+k*.9)+vec2(k*3.1+sin(uT*.21+k)*.18,sin(uT*.17+k*2.)*.14);
     vec2 id=floor(q),f=fract(q)-.5; float a=h21(id+k*9.)*6.28+sin(uT*.6+h21(id)*9.)*.22; f=mat2(cos(a),sin(a),-sin(a),cos(a))*f;
@@ -210,6 +210,15 @@ void main(){
       float lit=step(n,uAng[i]-5.+.5);
       fc=mix(fc,uInk,line*mix(.30,.95,lit)*uDialOn); }
   }
+  float tin=0.; vec3 vel=vec3(0.);
+  if(fl&&uTray.y>.001){ vec2 tp=w.xz-vec2(0.,uTray.x); vec2 tq=abs(tp)-vec2(1.13,.74)+.17; float td=length(max(tq,0.))+min(max(tq.x,tq.y),0.)-.17;
+    fc*=1.-.42*exp(-max(td-.05,0.)*9.); // the tray's weight on the floor
+    vec2 cu=(w.xz-uCR.xz)/(uCR.yw-uCR.xz); vec4 c=texture(uCau,cu); float sh=texture(uSha,cu).a;
+    // velvet: nearly black face on, pale where the pile leans away from the eye
+    float brush=fbm(tp*vec2(2.1,3.4)+3.)+.35*fbm(tp*vec2(9.,5.)); vec3 pile=normalize(vec3((brush-.62)*1.5,1.,(fbm(tp*2.7+9.)-.5)*1.3)); float gz=pow(1.-abs(dot(pile,-rd)),2.6);
+    float fib=vn(tp*vec2(210.,150.))*.5+vn(tp*vec2(90.,120.))*.5; vec3 vc=mix(vec3(.0065,.010,.021),vec3(.013,.019,.040),fib);
+    vel=vc*(.35+.65*uWall)*(.55+.75*sh)+vec3(.10,.135,.23)*gz*(.65+.7*fib)*(.30+.70*sh)*uWall+c.rgb*vec3(.34,.37,.46)*(.7+.6*fib)*uKey;
+    vel*=mix(.35,1.,smoothstep(0.,-.16,td)); tin=smoothstep(.004,-.004,td)*uTray.y; }
   vec3 col=fl?mix(wall*.95,fc,smoothstep(0.,.75,dep)):wall;
   { vec2 z=(uv-uGlassUV-vec2(0.,-.03))*asp; col+=uMix.z*min(1.,uWall.r*3.2)*vec3(.30,.175,.085)*exp(-dot(z,z)*13.)+uGlow*(exp(-dot(z,z)*13.)+.16*exp(-dot(z,z)*3.)); }
   col*=mix(vec3(1.),vec3(.74,.90,.70),leaf(vec2(w.x+w.z*.35,fl?-.4-dep:up)*.95)*uMix.y*.62);
@@ -230,7 +239,7 @@ void main(){
   col=mix(col,uInk,clamp(ty,0.,1.)*uTypeOn*mix(.94,.80,frost));
   // ---- oil film
   col*=exp(-dye); vec3 nn=normalize(vec3(-g*4.,1.)); float sp=pow(max(dot(nn,normalize(vec3(-.45,.6,.75))),0.),40.);
-  float base=pow(normalize(vec3(-.45,.6,.75)).z,40.); col+=(sp-base)*.45*(.3+.7*uWall); col*=1.-clamp(dot(g,vec2(.5,-.7)),-.12,.25)*.8;
+  float base=pow(normalize(vec3(-.45,.6,.75)).z,40.); col+=(sp-base)*.45*(.3+.7*uWall); col*=1.-clamp(dot(g,vec2(.5,-.7)),-.12,.25)*.8; col=mix(col,vel,tin);
   col+=(h21(gl_FragCoord.xy)-.5)/200.;
   o=vec4(sqrt(clamp(col*.8,0.,1.)),1.);   // stored with a little headroom
 }`;
@@ -250,13 +259,15 @@ void main(){
   float c=cos(uRot),s=sin(uRot); mat3 R=mat3(c,0,s, 0,1,0, -s,0,c);
   vec3 brass=vec3(.88,.62,.29), col; float mat=M.x;
   vec3 er=R*vec3(cos(a),0.,sin(a)), et=R*vec3(-sin(a),0.,cos(a));
-  float ao=mix(.35,1.,smoothstep(0.,.35,l.y));
+  float ao=uDR>.9?mix(.6,1.,smoothstep(0.,.07,l.y)):mix(.35,1.,smoothstep(0.,.35,l.y));
   if(mat<.5||(mat>1.5&&mat<2.5)){ // knurled grip (0) or knurled brass (2)
     float u=a*30., y=l.y*30.; float A=u+y, B=u-y; vec2 f=abs(fract(vec2(A,B)*.5)-.5)*4.-1.;
     vec2 sl=sign(fract(vec2(A,B)*.5)-.5); float fade=clamp(1.6-fwidth(A)*1.3,0.,1.);
     vec3 k=n+fade*.62*(et*(sl.x+sl.y)*.5+vec3(0,1,0)*(sl.x-sl.y)*.5); k=normalize(k); float gr=smoothstep(-1.,-.55,min(f.x,f.y));
     if(mat<.5){ float F=.045+.5*pow(1.-max(dot(k,-v),0.),5.); col=vec3(.012,.013,.016)*uWall+env(reflect(v,k),.32)*F*1.5; col*=mix(1.,mix(.25,1.,gr),fade); }
     else { col=metal(k,v,brass,.22)*mix(1.,mix(.35,1.,gr),fade); }
+  } else if(mat>3.5){ // black lacquer
+    float F=.05+.95*pow(1.-max(dot(n,-v),0.),5.); col=vec3(.010,.011,.014)*uWall+env(reflect(v,n),.06)*F; ao=mix(.5,1.,smoothstep(0.,.06,l.y));
   } else if(mat<1.5){ // polished or turned brass
     vec3 k=normalize(n+vec3(0,1,0)*.05*sin(l.y*420.)*clamp(1.-fwidth(l.y)*120.,0.,1.)); col=metal(k,v,brass,.10); }
   else { // satin black face, spun, with an inlaid brass pointer

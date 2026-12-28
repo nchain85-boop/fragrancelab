@@ -3,6 +3,7 @@ import G from './glyphs.json';
 import * as A from './audio.js';
 import { NOTES, MAX, percents, mood, layers, leader, closest, formula, clampDial, wear, hoursAt, clock } from './blend.js';
 import PL from './plants.json';
+import * as TR from './tray.js';
 
 const $ = s => document.querySelector(s), root = document.documentElement;
 const cv = $('canvas'), Q = new URLSearchParams(location.search);
@@ -20,6 +21,8 @@ const st = { dials: [8, 3, 2], lead: 0, bottled: false, t: 0, fogged: false };
 try { const s = JSON.parse(localStorage.getItem('sfl')); if (Array.isArray(s?.dials) && s.dials.length === 3) st.dials = s.dials.map(v => clampDial(+v || 0)); } catch {}
 if (Q.get('d')) st.dials = Q.get('d').split('-').map(v => clampDial(+v || 0)).slice(0, 3);
 st.lead = leader(st.dials);
+let tray = []; try { tray = TR.clean(JSON.parse(localStorage.getItem('sfl-tray'))); } catch {}
+const saveTray = () => { try { localStorage.setItem('sfl-tray', JSON.stringify(tray)); } catch {} };
 const save = () => { try { localStorage.setItem('sfl', JSON.stringify({ dials: st.dials })); } catch {} };
 
 const mixS = mood(st.dials).map(v => { const s = new Spring(v, 26, 9); return s; });
@@ -28,7 +31,9 @@ const ang = st.dials.map(v => new Spring(v, 520, 21));
 const press = new Spring(0, 700, 26), cap = new Spring(0, 60, 13), lab = new Spring(0, 9, 6);
 const yaw = { x: -.42, v: 0, hold: false }, pitch = new Spring(0, 60, 7), roll = new Spring(0, 60, 6), slx = new Spring(0, 95, 3.2), slz = new Spring(0, 95, 3.2);
 // where the visitor is on the page: 0 the dials, then the bottle coming apart, then the eight hours
-const story = { y: 0, ent: 0, cap: 0, up: 0, lift: 0, peel: 0, plant: 0, back: 0, dec: 0, step: -1, h: 0, s: new Spring(0, 38, 9), flick: 1 };
+const story = { y: 0, ent: 0, cap: 0, up: 0, lift: 0, peel: 0, plant: 0, back: 0, dec: 0, step: -1, h: 0, s: new Spring(0, 38, 9), flick: 1, tr: 0, hrs: 0 };
+// the bottle over the tray: height above the velvet, and how fast it is falling
+const fall = { y: .32, v: 0, down: false, hit: false, fresh: false };
 let stir = .25, rip = 0, wordOn = 1, wordShown = st.lead, charge = 0, holding = false, tilt = [0, 0];
 const fog = { front: 9, amt: 0, dry: 0, level: 0, t: 99, cells: new Set(), from: [.5, .5] };
 
@@ -71,7 +76,7 @@ function target(w, h, { half = false, mip = false, ms = false, depth = false } =
 const free = o => { if (o) { gl.deleteTexture(o.tex); gl.deleteFramebuffer(o.fb); o.ms && gl.deleteFramebuffer(o.ms); o.rb.forEach(r => gl.deleteRenderbuffer(r)); } };
 const pair = (w, h, o) => ({ a: target(w, h, o), b: target(w, h, o), flip() { [this.a, this.b] = [this.b, this.a]; }, get tex() { return this.a.tex; } });
 const to = t => { gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fb : null); gl.viewport(0, 0, t ? t.w : cv.width, t ? t.h : cv.height); };
-let vaoQ, vaoG, nG, vaoD, nD;
+let vaoR, nR, vaoQ, vaoG, nG, vaoD, nD;
 const quad = () => { gl.bindVertexArray(vaoQ); gl.drawArrays(gl.TRIANGLES, 0, 3); };
 
 function buildDial() { // turned on a lathe: outline, then spun
@@ -87,6 +92,13 @@ function buildDial() { // turned on a lathe: outline, then spun
   for (const [x0, y0, x1, y1, a, b, c, d, m] of pr) { for (let i = 0; i <= N; i++) { const t = i / N * Math.PI * 2, C = Math.cos(t), Z = Math.sin(t); v.push(x0 * C, y0, x0 * Z, a * C, b, a * Z, m, 0, x1 * C, y1, x1 * Z, c * C, d, c * Z, m, 0); if (i < N) { const o = k + i * 2; ix.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } } k += (N + 1) * 2; }
   vaoD = gl.createVertexArray(); gl.bindVertexArray(vaoD); buf(new Float32Array(v), new Uint32Array(ix)); [[0, 3, 0], [1, 3, 12], [2, 2, 24]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 32, o); }); nD = ix.length;
 }
+function buildRim() { // the tray's edge: one outline, walked round a rounded rectangle
+  const path = [], hx = 1.13, hz = .74, r = .17; for (const [sx, sz, a0] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= 14; i++) { const a = (a0 + i / 14) * Math.PI / 2; path.push([sx * (hx - r) + Math.cos(a) * r, sz * (hz - r) + Math.sin(a) * r, Math.cos(a), Math.sin(a)]); }
+  const pr = [], seg = (o0, y0, o1, y1, no, ny, no1, ny1, m) => pr.push([o0, y0, no, ny, m], [o1, y1, no1, ny1, m]), arc = (co, cy, R_, a0, a1, m) => { for (let i = 0; i < 6; i++) { const a = lerp(a0, a1, i / 6), b = lerp(a0, a1, (i + 1) / 6); seg(co + Math.cos(a) * R_, cy + Math.sin(a) * R_, co + Math.cos(b) * R_, cy + Math.sin(b) * R_, Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b), m); } }, H = Math.PI / 2;
+  seg(.062, 0, .062, .088, 1, 0, 1, 0, 4); arc(.050, .092, .012, 0, H, 1); seg(.050, .104, .012, .104, 0, 1, 0, 1, 1); arc(.012, .092, .012, H, H * 2, 1); seg(0, .092, 0, -.005, -1, 0, -1, 0, 1);
+  const v = [], ix = [], n = path.length; for (let k = 0; k < pr.length; k += 2) { const o = v.length / 8; for (let j = 0; j <= n; j++) { const [x, z, a, b] = path[j % n]; for (const [off, y, no, ny, mt] of [pr[k], pr[k + 1]]) v.push(x + a * off, y, z + b * off, a * no, ny, b * no, mt, 0); if (j < n) { const i = o + j * 2; ix.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); } } }
+  vaoR = gl.createVertexArray(); gl.bindVertexArray(vaoR); buf(new Float32Array(v), new Uint32Array(ix)); [[0, 3, 0], [1, 3, 12], [2, 2, 24]].forEach(([l, c, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, c, gl.FLOAT, false, 32, o); }); nR = ix.length;
+}
 const buf = (v, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, i, gl.STATIC_DRAW); };
 
 let coarse = matchMedia('(pointer: coarse)').matches || Q.has('lite');
@@ -95,7 +107,7 @@ function initGL() {
   T0buf = T.plantBuf || null; P = {}; T = {}; P.caustic = program(S.causticVS, S.causticFS); P.shadow = program(S.quadVS, S.shadowFS); P.back = program(S.quadVS, S.backFS); P.dial = program(S.dialVS, S.dialFS); P.bottle = program(S.quadVS, S.bottleFS); P.post = program(S.quadVS, S.postFS); P.steady = program(S.quadVS, S.steadyFS); P.plant = program(S.plantVS, S.plantFS); P.card = program(S.cardVS, S.cardFS);
   for (const k in S.fluid) P[k] = program(S.quadVS, S.fluid[k]);
   for (const k in P) check(P[k], k);
-  vaoQ = gl.createVertexArray(); buildDial();
+  vaoQ = gl.createVertexArray(); buildDial(); buildRim();
   const n = coarse ? 200 : 260, v = new Float32Array((n + 1) ** 2 * 2), ix = new Uint32Array(n * n * 6); let k = 0;
   for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) { v[k++] = x / n; v[k++] = y / n; } k = 0;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const o = y * (n + 1) + x; ix.set([o, o + 1, o + n + 1, o + 1, o + n + 2, o + n + 1], k); k += 6; }
@@ -137,36 +149,37 @@ function drawLabel() {
 // ---------------------------------------------------------------- camera and layout
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 function camera() {
-  const { con: { hgt: h0, ty: t0, pit, D }, wide } = view, e = story.ent, l = Math.max(story.lift, story.up * .45), bk = story.back, k = Math.max(l, story.plant * .8);
+  const { con: { hgt: h0, ty: t0, pit: p0, D }, wide } = view, tr = story.tr, pit = lerp(p0, .46, tr), e = story.ent, l = Math.max(story.lift, story.up * .45), bk = story.hrs, k = Math.max(l, story.plant * .8);
   // apart: step back and keep the parts in the upper part of the screen. Hours: come in close again.
   const small = wide ? 0 : ss(780, 600, VH()); const h1 = wide ? lerp(4.5, 5.5, l) : Math.max(lerp(5.0, 6.7, l), lerp(2.5, 3.05, k) / asp), t1 = lerp(.28, .84, l) - (wide ? .02 : .13) * h1, h2 = wide ? 4.9 : Math.max(5.9, 2.5 / asp) * (1 + .22 * small), t2 = .15 - (wide ? .13 : .17 + .07 * small) * h2;
-  const hgt = lerp(lerp(h0, h1, e), h2, bk), ty = lerp(lerp(t0, t1, e), t2, bk), sx = wide ? lerp(e * .30, 0, bk) : 0, fy = hgt / 2 / D, s = Math.sin(pit), c = Math.cos(pit);
+  const h3 = wide ? 4.3 : Math.max(5.9, 2.66 / asp) * (1 + .16 * small), t3 = -.42 - (wide ? .02 : .17 + .05 * small) * h3;
+  const hgt = lerp(lerp(lerp(h0, h1, e), h2, bk), h3, tr), ty = lerp(lerp(lerp(t0, t1, e), t2, bk), t3, tr), sx = wide ? lerp(lerp(e * .30, 0, bk), .30, tr) : 0, fy = hgt / 2 / D, s = Math.sin(pit), c = Math.cos(pit);
   const eye = [0, ty + D * s, D * c], X = [1, 0, 0], Z = [0, s, c], Y = cross(Z, X); const f = [fy * asp, fy], n = 1, fr = 30;
-  const tr = [0, -(Y[1] * eye[1] + Y[2] * eye[2]), -(Z[1] * eye[1] + Z[2] * eye[2])];
+  const mv = [0, -(Y[1] * eye[1] + Y[2] * eye[2]), -(Z[1] * eye[1] + Z[2] * eye[2])];
   const a = -(fr + n) / (fr - n), b = -2 * fr * n / (fr - n);
-  view.VP = [1 / f[0], 0, 0, 0, 0, Y[1] / f[1], a * Z[1], -Z[1], 0, Y[2] / f[1], a * Z[2], -Z[2], 0, tr[1] / f[1], a * tr[2] + b, -tr[2]];
+  view.VP = [1 / f[0], 0, 0, 0, 0, Y[1] / f[1], a * Z[1], -Z[1], 0, Y[2] / f[1], a * Z[2], -Z[2], 0, mv[1] / f[1], a * mv[2] + b, -mv[2]];
   for (let i = 0; i < 4; i++) view.VP[i * 4] += sx * view.VP[i * 4 + 3];
   view.shift = [sx, 0]; view.eye = eye; view.cam = [...X, ...Y, ...Z]; view.fov = f; const away = e > .97 ? 60 : e * 2.6;
-  view.dials = [[-view.dx, -1.18, view.dz + away], [0, -1.18, view.dz + away], [view.dx, -1.18, view.dz + away]]; view.cy = -.28 * story.lift; view.bottle = proj([0, view.cy, 0]);
+  view.dials = [[-view.dx, -1.18, view.dz + away], [0, -1.18, view.dz + away], [view.dx, -1.18, view.dz + away]]; view.cy = lerp(-.28 * story.lift, -1.18 + .765 + fall.y, story.tr); view.bottle = proj([0, view.cy, 0]);
 }
 function layout() {
   const cw = innerWidth, ch = VH(); asp = cw / ch; const wide = asp > 1, D = 9, pit = wide ? .30 : .33;
   let hgt = Math.max(4.3, 2.72 / asp), ty = wide ? -.42 : -.158 * hgt; const dz = wide ? 1.35 : 1.85, dr_ = wide ? .26 : .235;
   // short screens: slide the camera, then step back, until the words under the dials have room
   const act = $('#act').getBoundingClientRect(), room = wide ? 84 : 14 + 76 + ch - act.top, S_ = Math.sin(pit), C_ = Math.cos(pit), at = (y, z) => { const v = (y - ty) * C_ - z * S_, d = D - ((y - ty) * S_ + z * C_); return ch * (.5 - v * D / d / hgt); };
-  for (let i = 0; i < 40; i++) { const over = at(-1.18, dz + dr_) - (ch - room), top = (wide ? 62 : 78) - at(1.32, 0); if (over <= 0 && top <= 0) break; if (over > 0) ty -= Math.min(.12, over / ch * hgt + .005); else hgt *= 1.03; if (at(1.32, 0) < (wide ? 62 : 78)) hgt *= 1.03; }
+  for (let i = 0; i < 160; i++) { const over = at(-1.18, dz + dr_) - (ch - room), top = (wide ? 62 : 78) - at(1.32, 0); if (over <= 0 && top <= 0) break; if (over > 0) ty -= Math.min(.05, over / ch * hgt + .003); if (at(1.32, 0) < (wide ? 62 : 78)) hgt *= 1.008; }
   
   view.con = { hgt, ty, pit, D }; view.dr = dr_; view.dx = wide ? .92 : .77; view.dz = dz; view.wide = wide; camera();
   if (gl && ready !== null) resize();
   // put the page's own controls where the 3D ones are
   const px = p => { const q = proj(p); return [q[0] * cw, (1 - q[1]) * ch]; };
-  view.key = innerWidth + 'x' + VH(); const hold_ = { ...story }; Object.assign(story, { ent: 0, lift: 0, up: 0, plant: 0, back: 0 }); camera();
+  view.key = innerWidth + 'x' + VH(); const hold_ = { ...story }; Object.assign(story, { ent: 0, lift: 0, up: 0, plant: 0, back: 0, hrs: 0, tr: 0 }); camera();
   document.querySelectorAll('.dial').forEach((el, i) => { const p = view.dials[i], a_ = px([p[0], -1.05, p[2]]), e = px([p[0] + view.dr, -1.05, p[2]]), r = e[0] - a_[0], low = px([p[0], -1.18, p[2] + view.dr])[1]; el.style.transform = `translate(${a_[0]}px,${a_[1]}px)`; el.style.setProperty('--r', Math.max(30, r * 1.2) + 'px'); el.style.setProperty('--low', low - a_[1] + 14 + 'px'); el.style.setProperty('--w', Math.min(180, (px([view.dials[1][0], 0, dz])[0] - px([view.dials[0][0], 0, dz])[0]) - 8) + 'px'); view.dpx = r; });
   const n_ = px([0, 1.05, 0]); $('#nozzle').style.transform = `translate(${n_[0]}px,${n_[1]}px)`; view.nozzle = proj([0, 1.05, .1]); typeKey = ''; Object.assign(story, hold_); camera();
 }
 const proj = p => { const m = view.VP, w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * .5 + .5, (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * .5 + .5]; };
 function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, coarse ? 2 : 1.75) * qual; const w = Math.round(innerWidth * dpr), h = Math.round(VH() * dpr); if (w === W && h === H && T.back) return; W = cv.width = w; H = cv.height = h;
+  const dpr = Math.min(devicePixelRatio || 1, coarse ? 2.6 : 1.75) * qual; const w = Math.round(innerWidth * dpr), h = Math.round(VH() * dpr); if (w === W && h === H && T.back) return; W = cv.width = w; H = cv.height = h;
   free(T.back); free(T.raw); if (T.scene) { free(T.scene.a); free(T.scene.b); } T.back = target(w, h, { ms: true, mip: true }); T.raw = target(w, h); T.scene = pair(w, h, { mip: true }); T.fresh = 1;
   if (!T.dye || Math.abs(T.asp - asp) > .02) { ['vel', 'pr', 'dye', 'heat', 'fog'].forEach(k => { if (T[k]) { free(T[k].a); free(T[k].b); } }); free(T.dv); const f = (n, o) => pair(Math.sqrt(n * asp), Math.sqrt(n / asp), o), h_ = { half: true };
     T.vel = f(150 ** 2, h_); T.pr = f(150 ** 2, h_); T.dv = target(T.vel.a.w, T.vel.a.h, h_); T.dye = f((coarse ? 420 : 560) ** 2, h_); T.heat = f(150 ** 2, h_); T.fog = f((coarse ? 480 : 640) ** 2, h_); T.asp = asp; seed(); }
@@ -191,13 +204,15 @@ function flow(dt) { if (st.t > 0) pour(dt * (1 - .8 * story.back));
 
 // ---------------------------------------------------------------- one frame
 // scrolling, turned into the pose of the bottle
-const secs = [$('#inside'), $('#hours')], pageAt = f => { const v = innerHeight, a = secs[0].offsetTop, b = secs[1].offsetTop; return { ent: ss(0, .85, f / v), cap: ss(.30, .85, f / v), p: clamp((f - a) / Math.max(1, b - a - v), 0, 1), back: ss(b - v * .85, b - v * .05, f) }; };
+const secs = [$('#inside'), $('#hours'), $('#tray')], pageAt = f => { const v = innerHeight, a = secs[0].offsetTop, b = secs[1].offsetTop; const t = secs[2].offsetTop; return { tr: ss(t - v * .9, t - v * .06, f), ent: ss(0, .85, f / v), cap: ss(.30, .85, f / v), p: clamp((f - a) / Math.max(1, b - a - v), 0, 1), back: ss(b - v * .85, b - v * .05, f) }; };
 function follow(dt) {
   const was = story.y; story.y = calm || dt > .2 ? scrollY : damp(story.y, scrollY, 8, dt); if (Math.abs(story.y - scrollY) < .3) story.y = scrollY; if (Math.abs(was - story.y) > .2) busy = performance.now();
-  const g = pageAt(story.y), u = 1 - ss(.0, .78, g.back), up0 = story.up, l0 = story.lift; Object.assign(story, { ent: g.ent, cap: g.cap, back: g.back, up: ss(.04, .22, g.p) * u, lift: ss(.27, .45, g.p) * u, peel: ss(.50, .66, g.p) * u, plant: ss(.70, .84, g.p) * u });
+  const g = pageAt(story.y), u = 1 - ss(.0, .78, g.back), up0 = story.up, l0 = story.lift; Object.assign(story, { ent: g.ent, cap: g.cap, tr: g.tr, hrs: g.back, back: g.back * (1 - g.tr), up: ss(.04, .22, g.p) * u, lift: ss(.27, .45, g.p) * u, peel: ss(.50, .66, g.p) * u, plant: ss(.70, .84, g.p) * u });
   if (up0 > .03 && story.up <= .03 || !st.bottled && story.cap >= .97 && story.capWas < .97) { A.clack(); navigator.vibrate?.(10); } if (up0 < .03 && story.up >= .03) A.lift(); if (l0 < .03 && story.lift >= .03 || l0 > .5 && story.lift <= .5) A.slide(); story.capWas = story.cap;
-  const n = story.y < innerHeight * .8 ? -1 : g.back > .35 ? 4 : g.p < .25 ? 0 : g.p < .48 ? 1 : g.p < .68 ? 2 : 3; if (n !== story.step) { story.step = n; document.querySelectorAll('.part').forEach((e, i) => e.classList.toggle('on', i === n)); $('#clock').classList.toggle('on', n === 4); document.querySelectorAll('nav a').forEach((e, i) => (i === (n < 0 ? 0 : n < 4 ? 1 : 2) ? e.setAttribute('aria-current', 'true') : e.removeAttribute('aria-current'))); if (n >= 0 && !st.bottled && gl && T.label) drawLabel(); if (n >= 0) loadPlants(); }
+  const n = story.y < innerHeight * .8 ? -1 : g.tr > .45 ? 5 : g.back > .35 ? 4 : g.p < .25 ? 0 : g.p < .48 ? 1 : g.p < .68 ? 2 : 3; if (n !== story.step) { story.step = n; document.querySelectorAll('.part').forEach((e, i) => e.classList.toggle('on', i === n)); $('#clock').classList.toggle('on', n === 4); $('#cart').classList.toggle('on', n === 5); document.querySelectorAll('nav a').forEach((e, i) => (i === (n < 0 ? 0 : n < 4 ? 1 : n - 2) ? e.setAttribute('aria-current', 'true') : e.removeAttribute('aria-current'))); if (n >= 0 && !st.bottled && gl && T.label) drawLabel(); if (n >= 0) loadPlants(); }
   const away = scrollY > innerHeight * .35; if (away !== st.away) { st.away = away; root.classList.toggle('away', away); if (away) { release(); if (fog.level > 0) fog.clear = true; } }
+  if (story.tr > .01) { const here = tray.some(i => i.id === TR.idOf(st.dials)); if (here && !fall.down) { fall.down = true; fall.hit = false; if (!fall.fresh) { fall.y = 0; fall.hit = true; } } if (!here) fall.down = false; fall.fresh = false;
+    if (!fall.down) { fall.v += ((.32 - fall.y) * 40 - fall.v * 9) * dt; fall.y += fall.v * dt; } else if (story.tr > .6 && fall.y > 0) { fall.v -= 5.2 * dt; fall.y += fall.v * dt; if (fall.y <= 0) { if (!fall.hit) { fall.hit = true; A.tink(); navigator.vibrate?.(16); slz.v += 1.5; slx.v += .8; stir = Math.min(1, stir + .3); } fall.v = fall.v < -.7 ? -fall.v * .14 : 0; fall.y = fall.v > 0 ? 1e-4 : 0; } } }
   story.s.step(dt); story.h = hoursAt(clamp(story.s.x, 0, 100));
 }
 // ---- raw materials
@@ -228,7 +243,7 @@ function update(dt) {
   const all = D_[0] + D_[1] + D_[2], m = mood(all ? D_.map(v => v / all * (st.dials[0] + st.dials[1] + st.dials[2])) : D_), l = layers(D_); story.lead = story.back > .5 ? leader(D_, story.lead ?? st.lead) : st.lead; m.forEach((v, i) => { mixS[i].to = v; mixS[i].step(dt); }); for (const k in lay) { lay[k].to = l[k]; lay[k].step(dt); }
   ang.forEach(s => s.step(dt)); press.step(dt); cap.to = st.bottled ? 1 : 0; const cp = cap.x; cap.step(dt); if (cp < .985 && cap.x >= .985 && st.bottled && !st.clacked) { st.clacked = true; A.clack(); navigator.vibrate?.(14); slz.v += 1.2; } lab.to = st.bottled && cap.x > .9 ? 1 : 0; lab.step(dt);
   // bottle: drifts, or follows the hand and carries on when let go
-  if (!yaw.hold) { const face = st.bottled || story.peel > .05; const drift = calm ? 0 : (face ? (0 - yaw.x) * .9 : Math.sin(st.t * .23) * .16); yaw.v = damp(yaw.v, drift, face ? 1.8 : .9, dt); if (calm && face) yaw.x = 0; }
+  if (!yaw.hold) { const face = st.bottled || story.peel > .05 || story.tr > .3; const drift = calm ? 0 : (face ? ((story.tr > .3 ? -.30 : 0) - yaw.x) * .9 : Math.sin(st.t * .23) * .16); yaw.v = damp(yaw.v, drift, face ? 1.8 : .9, dt); if (calm && face) yaw.x = 0; }
   const pv = yaw.v; yaw.x += yaw.v * dt; pitch.to = 0; pitch.step(dt); roll.step(dt); roll.to = 0;
   if ((st.bottled || story.ent > .5) && !yaw.hold) yaw.x = Math.atan2(Math.sin(yaw.x), Math.cos(yaw.x));
   const visc = 2.4 + 9 * mixS[2].x; slx.c = slz.c = visc; slx.to = -tilt[0]; slz.to = -tilt[1]; if (!calm) { slx.v += (yaw.v - (st.pv || 0)) * .55 + roll.v * dt * 6; slz.v += pitch.v * dt * 6; } st.pv = pv; slx.step(dt); slz.step(dt); slx.x = clamp(slx.x, -.55, .55); slz.x = clamp(slz.x, -.5, .5);
@@ -250,9 +265,9 @@ function draw(dt) {
   const cy = Math.cos(yaw.x), sy = Math.sin(yaw.x), cr = Math.cos(roll.x), sr = Math.sin(roll.x), cp = Math.cos(pitch.x), sp = Math.sin(pitch.x);
   const mul = (a, b) => { const r = []; for (let c = 0; c < 3; c++) for (let w = 0; w < 3; w++) r.push(a[w] * b[c * 3] + a[3 + w] * b[c * 3 + 1] + a[6 + w] * b[c * 3 + 2]); return r; };
   R = mul(mul([cr, sr, 0, -sr, cr, 0, 0, 0, 1], [1, 0, 0, 0, cp, sp, 0, -sp, cp]), [cy, 0, -sy, 0, 1, 0, sy, 0, cy]);
-  const C = [0, view.cy + (calm ? 0 : Math.sin(st.t * .8) * .022), 0], nl = [-slx.x, 1, -slz.x], q = Math.hypot(...nl), nw = nl.map(v => v / q), NL = [0, 1, 2].map(i => R[i * 3] * nw[0] + R[i * 3 + 1] * nw[1] + R[i * 3 + 2] * nw[2]);
+  const C = [0, view.cy + (calm ? 0 : Math.sin(st.t * .8) * .022 * (1 - story.tr * (fall.down ? 1 : .4))), 0], nl = [-slx.x, 1, -slz.x], q = Math.hypot(...nl), nw = nl.map(v => v / q), NL = [0, 1, 2].map(i => R[i * 3] * nw[0] + R[i * 3 + 1] * nw[1] + R[i * 3 + 2] * nw[2]);
   const mix = mixS.map(s => clamp(s.x, 0, 1.05)), CR = [S.CAU.x0, S.CAU.x1, S.CAU.z0, S.CAU.z1];
-  const com = { uWall: wall, uMix: mix, uT: st.t % 1000, uC: C, uR: R, uNL: NL, uH: -.5 + Math.max(0, lay.fill.x) * .80, uFrac: [clamp(lay.oud.x, 0, 1) - (lay.oud.to ? 0 : .1), clamp(lay.fig.x, 0, 1) + (st.dials[0] ? 0 : .3), stir], uRip: rip, uL: sun, uKey: key, uGlow: glow, uShift: view.shift, uLift: story.lift * 1.12, uDyeK: 1 - .6 * story.ent, uDialOn: 1 - ss(.1, .5, story.ent), uCR: CR, uDial: view.dials.flat(), uDR: view.dr, uInk: ink, uCam: view.cam, uEye: view.eye, uFov: view.fov, uVP: view.VP };
+  const com = { uWall: wall, uMix: mix, uT: st.t % 1000, uC: C, uR: R, uNL: NL, uH: -.5 + Math.max(0, lay.fill.x) * .80, uFrac: [clamp(lay.oud.x, 0, 1) - (lay.oud.to ? 0 : .1), clamp(lay.fig.x, 0, 1) + (st.dials[0] ? 0 : .3), stir], uRip: rip, uL: sun, uKey: key, uGlow: glow, uShift: view.shift, uLift: story.lift * 1.12, uDyeK: 1 - .6 * story.ent, uTray: [(1 - story.tr) * 3.4, ss(0, .04, story.tr)], uDialOn: 1 - ss(.1, .5, story.ent), uCR: CR, uDial: view.dials.flat(), uDR: view.dr, uInk: ink, uCam: view.cam, uEye: view.eye, uFov: view.fov, uVP: view.VP };
   // moving glass, moving light
   if (frame % (coarse ? 2 : 1) === 0 || dt === 0) { to(T.sha); use(P.shadow, com); quad(); to(T.cau); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.colorMask(true, true, true, false); use(P.caustic, com); gl.bindVertexArray(vaoG); gl.drawElements(gl.TRIANGLES, nG, gl.UNSIGNED_INT, 0); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true); }
   if (!calm && dt > 0) flow(Math.min(dt, .033));
@@ -260,9 +275,11 @@ function draw(dt) {
   // lettering
   const wt = clamp(340 - 270 * mix[0] + 640 * mix[2] + 60 * mix[1], 100, 900), wk = wordShown + ':' + Math.round(wt / 6); if (wk !== typeKey) { typeKey = wk; drawWord(wordShown, wt); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, T.back.ms); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT); gl.depthMask(false);
-  use(P.back, { ...com, uRes: [W, H], uGlassUV: view.bottle, uCau: T.cau, uSha: T.sha, uType: T.type, uDye: T.dye, uHeat: T.heat, uClear: calm ? 1 : 0, uAng: ang.map(a => a.x), uTypeOn: wordOn * (1 - ss(.05, .55, story.ent) * (1 - ss(.45, 1, story.back) * lerp(1, .75, ss(1.9, 8, story.h)))) * (1 - .88 * ss(.1, .8, fog.level) * ss(.2, 1.2, fog.t)), uTR: placeWord() }); quad(); gl.depthMask(true);
+  use(P.back, { ...com, uRes: [W, H], uGlassUV: view.bottle, uCau: T.cau, uSha: T.sha, uType: T.type, uDye: T.dye, uHeat: T.heat, uClear: calm ? 1 : 0, uAng: ang.map(a => a.x), uTypeOn: wordOn * (1 - ss(.05, .55, story.ent) * (1 - (story.tr > 0 ? ss(.45, 1, story.back) : ss(.45, 1, story.hrs)) * lerp(1, .75, ss(1.9, 8, story.h)))) * (1 - .88 * ss(.1, .8, fog.level) * ss(.2, 1.2, fog.t)), uTR: placeWord() }); quad(); gl.depthMask(true);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.bindVertexArray(vaoD);
-  if (story.ent < .97) view.dials.forEach((p, i) => { use(P.dial, { ...com, uPos: p, uRot: (ang[i].x - 5) * .47124, uCau: T.cau, uAcc: [1, 1, 1], uHot: grab === i ? 1 : 0 }); gl.drawElements(gl.TRIANGLES, nD, gl.UNSIGNED_INT, 0); }); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+  if (story.ent < .97) view.dials.forEach((p, i) => { use(P.dial, { ...com, uPos: p, uRot: (ang[i].x - 5) * .47124, uCau: T.cau, uAcc: [1, 1, 1], uHot: grab === i ? 1 : 0 }); gl.drawElements(gl.TRIANGLES, nD, gl.UNSIGNED_INT, 0); });
+  if (story.tr > .001) { gl.bindVertexArray(vaoR); use(P.dial, { ...com, uPos: [0, -1.18, (1 - story.tr) * 3.4], uRot: 0, uDR: 1, uCau: T.cau, uAcc: [1, 1, 1], uHot: 0 }); gl.drawElements(gl.TRIANGLES, nR, gl.UNSIGNED_INT, 0); }
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.back.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.back.fb); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   const show = placePlants(); if (show.length) { drawAtlas(show, com); cards(show.filter(p => p.z < 0), T.back); }
   gl.bindTexture(gl.TEXTURE_2D, T.back.tex); gl.generateMipmap(gl.TEXTURE_2D);
@@ -338,8 +355,8 @@ function flatNotes() { const e = $('#flatnotes'); e.textContent = HIDDEN[st.lead
 // bottling
 const go = $('#go'), near = $('#near');
 function uncork() { st.bottled = false; st.clacked = false; words(); }
-go.addEventListener('click', () => { if (st.bottled) { uncork(); return; } if (!st.dials.some(Boolean)) return; if (gl && T.label) drawLabel(); st.bottled = true; st.clacked = false; fog.clear = true; const f = formula(st.dials).map(n => `${n.name} ${n.pct}%`).join(', '); say(`Bottled. ${f}.`); words(); });
-near.addEventListener('click', () => { const s = closest(st.dials); if (st.bottled) uncork(); s.dials.forEach((v, i) => setTimeout(() => { let k = 0; const f = () => { const d = v - st.dials[i]; if (d && k++ < 12) { setDial(i, st.dials[i] + Math.sign(d)); setTimeout(f, 55); } }; f(); }, i * 130)); st.sig = s; words(); setTimeout(() => { st.sig = s; words(); }, 1300); });
+go.addEventListener('click', () => { if (st.bottled) { place(); goTo('tray'); return; } if (!st.dials.some(Boolean)) return; if (gl && T.label) drawLabel(); st.bottled = true; st.clacked = false; fog.clear = true; const f = formula(st.dials).map(n => `${n.name} ${n.pct}%`).join(', '); say(`Bottled. ${f}.`); words(); });
+near.addEventListener('click', () => { if (st.bottled) { uncork(); return; } const s = closest(st.dials); if (st.bottled) uncork(); s.dials.forEach((v, i) => setTimeout(() => { let k = 0; const f = () => { const d = v - st.dials[i]; if (d && k++ < 12) { setDial(i, st.dials[i] + Math.sign(d)); setTimeout(f, 55); } }; f(); }, i * 130)); st.sig = s; words(); setTimeout(() => { st.sig = s; words(); }, 1300); });
 if (matchMedia('(hover: hover)').matches) for (const b of [go]) { const x = new Spring(0, 170, 13), y = new Spring(0, 170, 13); let run = false; const f = () => { x.step(1 / 60); y.step(1 / 60); b.style.translate = `${x.x}px ${y.x}px`; if (x.still && y.still) run = false; else requestAnimationFrame(f); }; // leans towards the cursor
   addEventListener('pointermove', e => { if (calm) return; const r = b.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2 + x.x, dy = e.clientY - r.top - r.height / 2 + y.x, n = Math.hypot(dx, dy) < 150; x.to = n ? dx * .16 : 0; y.to = n ? dy * .22 : 0; if (!run && !(x.still && y.still)) { run = true; requestAnimationFrame(f); } }, { passive: true }); }
 
@@ -349,15 +366,35 @@ const hr = $('#hr'), PH = ['First blast', 'The heart', 'Skin scent'], PT = ['Hig
 function left() { const s = +hr.value, h = hoursAt(s), w = wear(st.dials, h), top = Math.max(...wear(st.dials, 0), .001), i = s < 22 ? 0 : s < 72 ? 1 : 2, t = clock(h); $('#time').textContent = t; $('#phase').textContent = PH[i]; $('#ptext').textContent = PT[i]; hr.setAttribute('aria-valuetext', `${t}, ${PH[i]}`); hr.style.setProperty('--v', s / 100); document.querySelectorAll('#left i').forEach((e, k) => { e.style.transform = `scaleX(${w[k] / top})`; }); document.querySelectorAll('#left b').forEach((e, k) => { const v = wear(st.dials, 0)[k]; e.textContent = v ? Math.round(w[k] / v * 100) + '%' : 'none'; }); document.querySelectorAll('#stops button').forEach((e, k) => e.setAttribute('aria-pressed', String(Math.abs(+e.dataset.s - s) < 2))); story.s.to = s; busy = performance.now(); return t; }
 let lastT = ''; hr.addEventListener('input', () => { const t = left(); if (t !== lastT && +t.slice(-2) % 15 === 0) { A.tick(2, true); navigator.vibrate?.(4); } lastT = t; });
 document.querySelectorAll('#stops button').forEach(b => b.addEventListener('click', () => { hr.value = b.dataset.s; left(); A.tick(1, true); }));
-document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); const t = b.dataset.go, y = t === 'top' ? 0 : t === 'inside' ? secs[0].offsetTop + 2 : secs[1].offsetTop; scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' }); }));
+const goTo = t => { const y = t === 'top' ? 0 : t === 'inside' ? secs[0].offsetTop + 2 : t === 'hours' ? secs[1].offsetTop : secs[2].offsetTop; scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' }); };
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); goTo(b.dataset.go); }));
+
+// ---------------------------------------------------------------- the tray and the pretend checkout
+const mk = (tag, text, props = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; for (const k in props) k in e ? e[k] = props[k] : e.setAttribute(k, props[k]); return e; }, gbp = n => '£' + n;
+function place() { if (!st.dials.some(Boolean)) return; tray = TR.add(tray, st.dials); fall.down = false; fall.fresh = true; fall.y = Math.max(fall.y, .32); fall.v = 0; saveTray(); cart(); const d = TR.describe(st.dials); say(`${d.name} is on the tray. ${d.parts}.`); busy = performance.now(); if (!gl) A.tink(); }
+function cart() {
+  const n = TR.count(tray), here = tray.some(i => i.id === TR.idOf(st.dials)), any = st.dials.some(Boolean), box = $('#items'), was = document.activeElement?.dataset?.k;
+  box.replaceChildren(...tray.map(i => { const d = TR.describe(i.dials), li = mk('li'), t = mk('div'), c = mk('div', null, { className: 'qty' }); t.append(mk('strong', d.name), mk('span', `${d.kind}, 50 ml`), mk('span', d.parts));
+    const b = (s, l, q) => { const e = mk('button', s, { 'aria-label': l }); e.dataset.k = i.id + s; e.disabled = q > TR.MOST; e.addEventListener('click', () => { tray = TR.setQty(tray, i.id, q); saveTray(); A.tick(1, q > i.qty); cart(); }); return e; };
+    c.append(b('\u2212', `One fewer ${d.name}`, i.qty - 1), mk('span', i.qty), b('+', `One more ${d.name}`, i.qty + 1), mk('b', gbp(d.price * i.qty))); li.append(t, c); return li; }));
+  if (was) box.querySelector(`[data-k="${CSS.escape(was)}"]`)?.focus(); $('#place').hidden = here || !any; $('#place').textContent = `Set ${any ? TR.describe(st.dials).name : 'it'} on the tray`; $('#place').className = n ? 'link' : 'solid'; $('#pay').hidden = !n; $('#pay').textContent = `Try the checkout, ${gbp(TR.subtotal(tray))}`; $('#empty').textContent = n ? '' : any ? 'Nothing on the velvet yet.' : 'Pour a blend first, then set it down here.';
+  document.querySelectorAll('.count').forEach(e => { e.textContent = n ? ` ${n}` : ''; }); $('#traylink').hidden = !n;
+}
+$('#place').addEventListener('click', place);
+const dlg = $('#checkout'), how = () => dlg.querySelector('input[name=how]:checked').value;
+const sums = () => { $('#sum').textContent = gbp(TR.total(tray, how())); };
+$('#pay').addEventListener('click', () => { $('#lines').replaceChildren(...tray.map(i => { const d = TR.describe(i.dials), li = mk('li'); li.append(mk('span', `${i.qty} \u00d7 ${d.name}`), mk('b', gbp(d.price * i.qty))); return li; })); $('#done').hidden = true; $('#order').hidden = false; sums(); release(); dlg.showModal(); });
+dlg.addEventListener('change', sums); dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.querySelectorAll('.shut').forEach(b => b.addEventListener('click', () => dlg.close()));
+$('#order').addEventListener('submit', e => { e.preventDefault(); const t = TR.total(tray, how()), n = TR.count(tray), g = $('#gift').value.trim(); $('#thanks').textContent = `${n} ${n === 1 ? 'bottle' : 'bottles'}, ${gbp(t)}, ${TR.DELIVERY[how()].name.toLowerCase()}.${g ? ` The card would read: \u201c${g}\u201d` : ''}`; $('#order').hidden = true; $('#done').hidden = false; $('#done h2').focus(); A.clack(); tray = []; saveTray(); $('#order').reset(); cart(); });
 
 let sayT; const say = s => { clearTimeout(sayT); sayT = setTimeout(() => { $('#live').textContent = s; }, 250); };
 function words() {
   root.classList.toggle('bottled', st.bottled);
   const p = percents(st.dials), any = st.dials.some(Boolean); document.querySelectorAll('.dial').forEach((el, i) => { el.querySelector('output').textContent = p[i] + '%'; const s = el.querySelector('[role=slider]'); s.setAttribute('aria-valuenow', st.dials[i]); s.style.setProperty('--a', (st.dials[i] - 5) * 27 + 'deg'); s.setAttribute('aria-valuetext', `${st.dials[i]} of ${MAX}, ${p[i]} percent of the blend`); });
-  go.textContent = st.bottled ? 'Open it again' : 'Bottle this blend'; go.disabled = !any; near.disabled = !any; const s = st.sig && st.sig.dials.every((v, i) => v === st.dials[i]) ? st.sig : null; if (!s && st.sig && !words.w) st.sig = null;
+  go.textContent = st.bottled ? 'Add it to the tray' : 'Bottle this blend'; go.disabled = !any; near.disabled = !any; const s = st.sig && st.sig.dials.every((v, i) => v === st.dials[i]) ? st.sig : null; if (!s && st.sig && !words.w) st.sig = null;
+  cart();
   document.querySelectorAll('[data-dials]').forEach(e => { e.textContent = st.dials.join('·'); }); $('#raw').textContent = raw(p); left();
-  $('#sig').textContent = !any ? 'Turn a dial to start pouring.' : s ? `${s.name}. ${s.line}` : st.bottled ? 'Your blend is capped and labelled.' : ''; near.hidden = !!s; $('h1 span').textContent = any ? `, ${NOTES[st.lead].name} leading` : '';
+  $('#sig').textContent = !any ? 'Turn a dial to start pouring.' : s ? `${s.name}. ${s.line}` : st.bottled ? 'Your blend is capped and labelled.' : ''; near.textContent = st.bottled ? 'Open it again' : 'Closest signature'; near.hidden = !!s && !st.bottled; $('h1 span').textContent = any ? `, ${NOTES[st.lead].name} leading` : '';
   const f = $('#flask'); const m = p; f.style.background = `linear-gradient(0deg,#5a2c10 0 ${m[2]}%,#6fae3c ${m[2]}% ${m[2] + m[1]}%,#f2e04a ${m[2] + m[1]}% 100%)`; $('#flatword').textContent = any ? NOTES[st.lead].word : '';
 }
 
@@ -373,7 +410,7 @@ function tickLoop(now) {
     if (Q.has('q')) return; if (a > 21 && qual > .45) { slow++; if (a > 30 || slow > 1) { qual = Math.max(.45, qual * (a > 34 ? .72 : .85)); coolQ = now + 120000; slow = 0; resize(); } } else { slow = 0; if (a < 17.2 && qual < 1 && now > coolQ) { qual = Math.min(1, qual * 1.12); coolQ = now + 40000; resize(); } } } }
 }
 document.addEventListener('visibilitychange', () => { A.pause(document.hidden); last = performance.now(); if (document.hidden) release(); acc = []; });
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (view.key === innerWidth + 'x' + VH()) return; layout(); if (gl && hold) draw(0); }, 120); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (view.key === innerWidth + 'x' + VH()) return; layout(); if (gl) draw(0); }, 120); });
 cv.addEventListener('webglcontextlost', e => { e.preventDefault(); ready = false; }); cv.addEventListener('webglcontextrestored', () => { W = H = 0; boot(); });
 addEventListener('pageshow', e => { if (e.persisted && gl?.isContextLost()) location.reload(); });
 async function boot() {
@@ -382,5 +419,5 @@ async function boot() {
   try { initGL(); if (T0buf) { T.plantBuf = T0buf; upPlants(); } drawWord(st.lead, 200); layout(); drawLabel(); update(0); draw(0); ready = true; busy = last = performance.now(); root.classList.add('ready'); }
   catch (e) { console.error(e); root.classList.add('flat', 'ready'); }
 }
-window.__lab = { st, fog, story, loadPlants, plantsReady: () => !!plants?.length, view, to(y) { scrollTo({ top: y, behavior: 'instant' }); story.y = scrollY; }, at(p) { const a = secs[0].offsetTop, b = secs[1].offsetTop; this.to(a + p * (b - a - innerHeight)); }, run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { mist(dt); update(dt); draw(dt); } gl.finish(); }, step(s, n = Math.ceil(s * 30)) { for (let i = 0; i < n; i++) { mist(s / n); update(s / n); if (gl) { flow(s / n); pass('heat', T.heat, { uS: T.heat, uK: Math.exp(-s / n * .55) }); } if (fog.t < 60) { while (wipes.length) { const v = wipes.shift(); pass('fog', T.fog, { uS: T.fog, uFrom: [0, 0, 0, 0], uSeg: v.slice(0, 4), uRad: v[4], uDry: 0 }); } pass('fog', T.fog, { uS: T.fog, uFrom: [...fog.from, fog.front, fog.amt], uSeg: [0, 0, 0, 0], uRad: 0, uDry: fog.dry * s / n }); } } }, draw() { for (let i = 0; i < 7; i++) draw(0); gl.finish(); }, setDial, spray, yaw, slx, press, cap, wipe(a) { for (let i = 1; i < a.length; i++) { wipes.push([...a[i - 1], ...a[i], .05]); } } };
+window.__lab = { st, fog, story, fall, tray: () => tray, loadPlants, plantsReady: () => !!plants?.length, view, to(y) { scrollTo({ top: y, behavior: 'instant' }); story.y = scrollY; }, at(p) { const a = secs[0].offsetTop, b = secs[1].offsetTop; this.to(a + p * (b - a - innerHeight)); }, run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { mist(dt); update(dt); draw(dt); } gl.finish(); }, step(s, n = Math.ceil(s * 30)) { for (let i = 0; i < n; i++) { mist(s / n); update(s / n); if (gl) { flow(s / n); pass('heat', T.heat, { uS: T.heat, uK: Math.exp(-s / n * .55) }); } if (fog.t < 60) { while (wipes.length) { const v = wipes.shift(); pass('fog', T.fog, { uS: T.fog, uFrom: [0, 0, 0, 0], uSeg: v.slice(0, 4), uRad: v[4], uDry: 0 }); } pass('fog', T.fog, { uS: T.fog, uFrom: [...fog.from, fog.front, fog.amt], uSeg: [0, 0, 0, 0], uRad: 0, uDry: fog.dry * s / n }); } } }, draw() { for (let i = 0; i < 7; i++) draw(0); gl.finish(); }, setDial, spray, yaw, slx, press, cap, wipe(a) { for (let i = 1; i < a.length; i++) { wipes.push([...a[i - 1], ...a[i], .05]); } } };
 boot(); requestAnimationFrame(tickLoop);

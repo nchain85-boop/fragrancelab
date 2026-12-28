@@ -43,3 +43,5 @@ export function clack() { if (!live()) return; const t = now(); burst(t, .02, 'b
 export function squeak(v) { if (live()) burst(now(), .07, 'bandpass', 700 + v * 500, 3, Math.min(.09, v * .05), .02); }
 export function lift() { if (!live()) return; const t = now(); burst(t, .03, 'bandpass', 1900, 1.4, .35); ping(t, 320, .06, .14); ping(t + .004, 2210, .16, .035); }
 export function slide() { if (!live()) return; const t = now(), a = burst(t, .42, 'bandpass', 1500, 2.2, .10, .12); a.b.frequency.linearRampToValueAtTime(3600, t + .4); ping(t + .40, 3120 * vary(.03), .5, .03); }
+// crystal set down on velvet: a soft body first, then thin, hollow partials that beat against each other
+export function tink() { if (!live()) return; const t = now(); burst(t, .09, 'lowpass', 260, .7, .5, .004); ping(t, 118, .11, .30); [[2093, .5, .085], [2107, .62, .05], [3478, .36, .05], [5120, .22, .03], [7230, .12, .018]].forEach(([f, l, g]) => ping(t + .004, f * vary(.006), l, g)); burst(t + .003, .006, 'highpass', 6000, .7, .25); }
