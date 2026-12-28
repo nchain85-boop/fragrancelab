@@ -1,5 +1,6 @@
 // Every sound is made here, from noise and tones. Nothing is loaded, and nothing plays until asked.
-let ctx, out, room, noiseBuf;
+// There is no background sound on purpose: held tones sounded like feedback. Silence, then the thing you touched.
+let ctx, out, noiseBuf;
 const now = () => ctx.currentTime;
 export const on = () => !!ctx && ctx.state === 'running' && out.gain.value > 0;
 export async function start() {
@@ -10,23 +11,12 @@ export async function start() {
     out.connect(lim).connect(ctx.destination);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    // room tone: thin glass partials that give way to a low, uneven stove hum
-    const mk = (f, type = 'sine') => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = f; g.gain.value = 0; o.connect(g).connect(out); o.start(); return { o, g }; };
-    room = { air: [mk(587.3), mk(882.1), mk(1319.8)], hum: [mk(55), mk(82.6, 'triangle'), mk(110.4)] };
-    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160; const g = ctx.createGain(); g.gain.value = 0;
-    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = .23; lg.gain.value = 40; lfo.connect(lg).connect(lp.frequency); lfo.start();
-    n.connect(lp).connect(g).connect(out); n.start(); room.fire = g;
   }
   await ctx.resume(); out.gain.setTargetAtTime(.55, now(), .15);
 }
 export function stop() { if (ctx) { out.gain.cancelScheduledValues(now()); out.gain.setTargetAtTime(0, now(), .05); setTimeout(() => ctx.suspend(), 300); } }
 export const pause = p => { if (ctx) p ? ctx.suspend() : ctx.resume(); };
 const live = () => ctx && ctx.state === 'running';
-export function tone(m) {
-  if (!live()) return; const t = now(), s = (g, v) => g.setTargetAtTime(v, t, 1.2);
-  room.air.forEach((x, i) => s(x.g.gain, (.0035 + .010 * m[0]) * (1 - .8 * m[2]) / (1 + i * .8)));
-  room.hum.forEach((x, i) => s(x.g.gain, (.006 + .05 * m[2]) / (1 + i * .5))); s(room.fire.gain, .02 + .16 * m[2]);
-}
 function burst(t, len, type, f, q, peak, attack = .0008) {
   const n = ctx.createBufferSource(); n.buffer = noiseBuf; const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = ctx.createGain();
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + len);

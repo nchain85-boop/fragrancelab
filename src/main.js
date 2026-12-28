@@ -325,7 +325,7 @@ addEventListener('deviceorientation', e => { if (calm || e.gamma == null) return
 // dials
 function setDial(i, v, quiet) {
   v = clampDial(v); const was = st.dials[i]; if (v === was) return; st.dials[i] = v; if (st.bottled) uncork(); st.lead = leader(st.dials, st.lead); stir = Math.min(1, stir + .22); if (!calm) { slx.v += (i - 1) * .12 + (v > was ? .10 : -.10); } ang[i].to = v;
-  if (!quiet) { A.tick(i, v > was); navigator.vibrate?.(7); } A.tone(mood(st.dials)); words(); save(); busy = performance.now(); if (T.notes && !st.fogged) st.renote = true;
+  if (!quiet) { A.tick(i, v > was); navigator.vibrate?.(7); } words(); save(); busy = performance.now(); if (T.notes && !st.fogged) st.renote = true;
 }
 document.querySelectorAll('.dial').forEach((el, i) => {
   const s = el.querySelector('[role=slider]'); let y0, base, acc = 0, moved;
@@ -398,7 +398,7 @@ function words() {
   const f = $('#flask'); const m = p; f.style.background = `linear-gradient(0deg,#5a2c10 0 ${m[2]}%,#6fae3c ${m[2]}% ${m[2] + m[1]}%,#f2e04a ${m[2] + m[1]}% 100%)`; $('#flatword').textContent = any ? NOTES[st.lead].word : '';
 }
 
-const snd = $('#sound'); snd.addEventListener('click', async () => { const was = snd.getAttribute('aria-pressed') === 'true'; if (was) A.stop(); else { try { await A.start(); A.tone(mood(st.dials)); A.tick(1, true); } catch { return; } } snd.setAttribute('aria-pressed', String(!was)); snd.textContent = was ? 'Sound off' : 'Sound on'; });
+const snd = $('#sound'); snd.addEventListener('click', async () => { const was = snd.getAttribute('aria-pressed') === 'true'; if (was) A.stop(); else { try { await A.start(); A.tick(1, true); } catch { return; } } snd.setAttribute('aria-pressed', String(!was)); snd.textContent = was ? 'Sound off' : 'Sound on'; });
 
 // ---------------------------------------------------------------- the clock
 const perf = Q.has('perf') && document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'perf' })); let acc = [], hold = Q.has('hold'), coolQ = 0, slow = 0;
